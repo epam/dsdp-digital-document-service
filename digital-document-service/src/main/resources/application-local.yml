@@ -1,0 +1,30 @@
+platform:
+  security:
+    enabled: false
+
+data-platform:
+  kafka:
+    bootstrap: kafka:9092
+    ssl:
+      enabled: false
+    topic-properties:
+      creation:
+        enabled: false
+
+ceph:
+  http-endpoint: minio:9000
+  access-key: minioadmin
+  secret-key: minioadmin
+  bucket: data
+
+s3:
+  config:
+    client:
+      protocol: http
+    options:
+      pathStyleAccess: true
+
+bpms:
+  url: http://business-process-management-mock:8080
+form-submission-validation:
+  url: http://form-submission-validation-mock:8080

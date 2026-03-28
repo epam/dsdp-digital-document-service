@@ -1,0 +1,9 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPattern": "/api/form-submissions/formKey/fields/check"
+  },
+  "response": {
+    "status": 200
+  }
+}

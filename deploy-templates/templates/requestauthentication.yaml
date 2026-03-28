@@ -1,0 +1,22 @@
+apiVersion: security.istio.io/v1beta1
+kind: RequestAuthentication
+metadata:
+  name: {{ include "digital-document-service.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "digital-document-service.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "digital-document-service.selectorLabels" . | nindent 6 }}
+  jwtRules:
+    - forwardOriginalToken: true
+      fromHeaders:
+        - name: X-Access-Token
+      issuer: {{ include "issuer.mygov-biz" . }}
+      jwksUri: {{ include "jwksUri.mygov-biz" . }}
+    - forwardOriginalToken: true
+      fromHeaders:
+        - name: X-Access-Token
+      issuer: {{ include "issuer.admin" . }}
+      jwksUri: {{ include "jwksUri.admin" . }}

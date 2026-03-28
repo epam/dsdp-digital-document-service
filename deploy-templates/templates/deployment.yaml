@@ -1,0 +1,208 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "digital-document-service.name" . }}
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    configmap.reloader.stakater.com/reload: '{{ include "digital-document-service.name" . }}'
+  labels:
+    {{- include "digital-document-service.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.hpa.enabled }}
+  replicas: {{ .Values.replicas | default 1 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "digital-document-service.selectorLabels" . | nindent 6 }}
+  strategy:
+    type: {{ .Values.global.deploymentStrategy | default "RollingUpdate" }}
+  template:
+    metadata:
+      annotations:
+        {{- range $key, $value := .Values.podAnnotations }}
+        {{ $key }}: {{ $value | quote }}
+        {{- end }}
+        {{- if .Values.istio.sidecar.enabled }}
+        sidecar.istio.io/inject: 'true'
+        traffic.sidecar.istio.io/excludeOutboundPorts: '{{ include "traffic.excludeOutboundPorts" . }}'
+        {{- if .Values.istio.sidecar.requestsLimitsEnabled }}
+        {{- include "digital-document-service.istioResources" . | nindent 8 }}
+        {{- else }}
+        inject.istio.io/templates: 'sidecar,emptyRequestsLimits'
+        {{- end }}
+        {{- end }}
+      labels:
+        {{- include "digital-document-service.labels" . | nindent 8 }}
+    spec:
+      {{- if .Values.global.imagePullSecrets }}
+      imagePullSecrets:
+        {{- range .Values.global.imagePullSecrets }}
+        - name: {{ . }}
+        {{- end }}
+      {{- else if .Values.image.pullSecrets }}
+      imagePullSecrets:
+        {{- range .Values.image.pullSecrets }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      {{- if .Values.serviceAccount.create }}
+      serviceAccountName: {{ include "digital-document-service.serviceAccountName" . }}
+      {{- end }}
+      initContainers:
+        {{- with .Values.extraInitContainers }}
+          {{- tpl . $ | nindent 8 }}
+        {{- end }}
+        - name: kafkachecker
+          image: "{{ .Values.global.imageRegistry | default "docker.io" }}/{{ .Values.kafkachecker.image.repository }}:{{ .Values.kafkachecker.image.tag }}"
+          imagePullPolicy: {{ .Values.kafkachecker.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.kafkachecker.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.kafkachecker.resources | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - |
+              while true; do
+                for srv in $(echo $KAFKA_BOOTSTRAP_SERVERS | tr ',' ' '); do
+                  host=${srv%%:*}
+                  port=${srv##*:}
+                  echo "Checking $host:$port..."
+                  if nc -z -w 1 $host $port; then
+                    echo "Kafka $host:$port is reachable"
+                    exit 0
+                  fi
+                done
+                echo "Waiting for Kafka..."
+                sleep 10
+              done
+          env:
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: {{ .Values.kafka.bootstrapServers }}
+      containers:
+      - name: {{ include "digital-document-service.name" . }}
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        imagePullPolicy: {{ .Values.image.pullPolicy }}
+        {{- with .Values.container.securityContext }}
+        securityContext:
+          {{- toYaml . | nindent 12 }}
+        {{- end }}
+        ports:
+          - containerPort: {{ .Values.container.port }}
+            name: api
+        {{- with .Values.container.livenessProbe }}
+        livenessProbe:
+          {{- tpl . $ | nindent 12 }}
+        {{- end }}
+        {{- with .Values.container.readinessProbe }}
+        readinessProbe:
+          {{- tpl . $ | nindent 12 }}
+        {{- end }}
+        {{- with .Values.container.resources }}
+        resources:
+          {{- toYaml . | nindent 12 }}
+        {{- end }}
+        env:
+        {{- range $name, $value := .Values.container.envVars }}
+          - name: {{ $name }}
+            value: {{ $value | quote }}
+        {{- end }}
+          {{- if eq .Values.s3.transportProtocol "https" }}
+          - name: AWS_CA_BUNDLE
+            value: "/certs/public.crt"
+          {{- end }}
+          - name: FILE_STORAGE_CEPH_BUCKET_NAME
+            value: {{ include "s3.bucketName" . }}
+          - name: S3_HOST
+            value: {{ .Values.s3.host }}
+          - name: S3_TRANSPORT_PROTOCOL
+            value: {{ .Values.s3.transportProtocol }}
+          - name: KAFKA_BOOTSTRAP_SERVERS
+            value: {{ .Values.kafka.bootstrapServers }}
+          - name: KAFKA_USER_KEYSTORE_CERTIFICATE
+            valueFrom:
+              secretKeyRef:
+                name: {{ .Values.kafka.secretName }}
+                key: user.crt
+          - name: KAFKA_USER_KEYSTORE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: {{ .Values.kafka.secretName }}
+                key: user.key
+          - name: KAFKA_CLUSTER_TRUSTSTORE
+            valueFrom:
+              secretKeyRef:
+                name: {{ .Values.kafka.secretName }}
+                key: ca.crt
+          - name: SPRING_CLOUD_BOOTSTRAP_ENABLED
+            value: 'true'
+        envFrom:
+          - secretRef:
+              name: {{ .Values.s3.bucketName }}
+        volumeMounts:
+          {{- with .Values.container.extraVolumeMounts }}
+            {{- tpl . $ | nindent 12 }}
+          {{- end }}
+          - name: {{ include "digital-document-service.name" . }}
+            mountPath: /app/config
+          {{- if eq .Values.s3.transportProtocol "https" }}
+          - name: minio-cert-secret-vol
+            mountPath: /certs
+          {{- end }}
+      {{- if .Values.opa.enabled }}
+      - name: opa
+        image: "{{ .Values.opa.image.repository }}:{{ .Values.opa.image.tag }}"
+        imagePullPolicy: {{ .Values.opa.image.pullPolicy }}
+        ports:
+          - containerPort: {{ .Values.opa.port }}
+            name: opa
+        args:
+          {{- toYaml .Values.opa.args | nindent 10 }}
+        {{- with .Values.opa.livenessProbe }}
+        livenessProbe:
+          {{- tpl . $ | nindent 10 }}
+        {{- end }}
+        {{- with .Values.opa.readinessProbe }}
+        readinessProbe:
+          {{- tpl . $ | nindent 10 }}
+        {{- end }}
+        {{- with .Values.opa.resources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        volumeMounts:
+          - name: opa-policy
+            mountPath: /policy
+      {{- end }}
+      dnsPolicy: {{ .Values.dnsPolicy | default "ClusterFirst" }}
+      schedulerName: {{ .Values.schedulerName  | default "default-scheduler" }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- end }}
+      volumes:
+        {{- with .Values.container.extraVolumes }}
+          {{- tpl . $ | nindent 8 }}
+        {{- end }}
+        - name: {{ include "digital-document-service.name" . }}
+          configMap:
+            name: {{ include "digital-document-service.name" . }}
+        {{- if .Values.opa.enabled }}
+        - name: opa-policy
+          configMap:
+            name: {{ include "digital-document-service.name" . }}-opa-policy
+        {{- end }}
+        {{- if eq .Values.s3.transportProtocol "https" }}
+        - name: minio-cert-secret-vol
+          secret:
+            secretName: {{ .Values.s3.certSecretName }}
+            items:
+              - key: {{ .Values.s3.certSecretKey }}
+                path: public.crt
+        {{- end }}
+

@@ -1,0 +1,14 @@
+{{- if .Values.opa.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "digital-document-service.name" . }}-opa-policy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "digital-document-service.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := .Values.opa.policy }}
+  {{ $key }}: |
+    {{- $value | nindent 4 }}
+  {{- end }}
+{{- end }}

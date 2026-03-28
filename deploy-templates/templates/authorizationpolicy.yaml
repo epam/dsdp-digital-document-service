@@ -1,0 +1,26 @@
+apiVersion: security.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: {{ include "digital-document-service.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "digital-document-service.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "digital-document-service.selectorLabels" . | nindent 6 }}
+  rules:
+    - from:
+        - source:
+            notRequestPrincipals:
+              - '*'
+      to:
+        - operation:
+            notPaths:
+              - /actuator/*
+              - /health
+              - /health?bundle=true
+              - /openapi
+              - /swagger-ui/*
+              - /v3/api-docs*
+  action: DENY

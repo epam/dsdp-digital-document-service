@@ -1,0 +1,72 @@
+version: '3.1'
+
+services:
+  service:
+    build: .
+    platform: linux/x86_64
+    container_name: digital-document-service
+    user: root
+    ports:
+      - "8080:8080"
+      - "5005:5005"
+    environment:
+      JAVA_OPTS: "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005 -Dspring.profiles.active=local"
+      SPRING_PROFILES_ACTIVE: local
+    depends_on:
+      - kafka
+      - business-process-management-mock
+      - form-submission-validation-mock
+      - minio
+    networks:
+      - app-network
+
+  kafka:
+    image: lensesio/fast-data-dev:3.3
+    container_name: kafka
+    ports:
+      - "2181:2181"
+      - "3030:3030"
+      - "9581-9585:9581-9585"
+      - "9092:9092"
+    networks:
+      - app-network
+
+  business-process-management-mock:
+    image: holomekc/wiremock-gui:3.3.1.5
+    container_name: business-process-management-mock
+    ports:
+      - "8100:8080"
+    volumes:
+      - ./docker-local/digital-document-service-mock:/home/wiremock/mappings
+    networks:
+      - app-network
+
+  form-submission-validation-mock:
+    image: holomekc/wiremock-gui:3.3.1.5
+    container_name: form-submission-validation-mock
+    ports:
+      - "8082:8080"
+    volumes:
+      - ./docker-local/form-submission-validation-mock:/home/wiremock/mappings
+    networks:
+      - app-network
+
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: minio_server
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - ./backes:/data
+    command: server /data --console-address ":9001"
+    restart: unless-stopped
+    networks:
+      - app-network
+
+networks:
+  app-network:
+    driver: bridge

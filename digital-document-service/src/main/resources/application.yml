@@ -1,0 +1,103 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: digital-document-service
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
+
+# Configuration => prometheus.yml:
+#   scrape_configs:
+#     metrics_path: '/actuator/prometheus'
+management:
+  tracing:
+    baggage:
+      correlation:
+        enabled: true
+        fields: x-request-id
+      remote-fields: x-request-id, x-access-token
+    enabled: true
+    sampling:
+      probability: 1.0
+  endpoints:
+    web:
+      exposure:
+        include: 'health'
+  endpoint:
+    health:
+      enabled: true
+      show-details: always
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState
+  health:
+    livenessstate:
+      enabled: true
+    readinessstate:
+      enabled: true
+    kafka:
+      enabled: false
+
+springdoc:
+  swagger-ui:
+    path: "/openapi"
+    csrf:
+      enabled: true
+
+platform:
+  logging:
+    aspect:
+      enabled: false
+    primary-url:
+      enabled: true
+
+ceph:
+  bucket: ${CEPH_BUCKET_NAME:bucket}
+
+logbook:
+  feign:
+    enabled: true
+  info-logging:
+    enabled: true
+  strategy: without-body
+  exclude:
+    - /v3/api-docs/**
+    - /swagger-ui/**
+    - /actuator/**
+    - /openapi
+  obfuscate:
+    headers:
+      - x-access-token
+      - x-id-token
+      - x-userinfo
+      - cookie
+
+digital-documents:
+  max-file-size: 100MB
+  max-total-file-size: 100MB
+  content:
+    disposition-type: attachment
+
+data-platform:
+  kafka:
+    producer:
+      enabled: false
+    consumer:
+      enabled: true
+      group-id: digital-document-service
+      key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      trusted-packages:
+        - com.epam.digital.data.platform.bpms.api.dto
+      custom-config:
+        "[spring.deserializer.key.delegate.class]": org.apache.kafka.common.serialization.StringDeserializer
+        "[spring.deserializer.value.delegate.class]": org.springframework.kafka.support.serializer.JsonDeserializer
+    topic-properties:
+      creation:
+        enabled: true
+    topics:
+      lowcode-file-storage-cleanup-topic: bpm-lowcode-file-storage-cleanup

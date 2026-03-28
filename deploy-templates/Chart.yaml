@@ -1,0 +1,11 @@
+apiVersion: v2
+description: digital-document-service
+home: OSS-DDM
+appVersion: 1.9.10
+sources:
+  - https://github.com/epam/edp-ddm-digital-document-service
+maintainers:
+  - name: oss-ddm
+name: digital-document-service
+type: application
+version: 1.9.10

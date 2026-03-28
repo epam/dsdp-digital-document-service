@@ -1,0 +1,82 @@
+global:
+  deploymentMode: development
+
+image:
+  pullPolicy: Never
+  repository: digital-document-service
+  tag: latest
+
+config:
+  bpms:
+    url: http://bpms:8080
+
+  platform:
+    security:
+      csrf:
+        enabled: false
+
+  fsv:
+    url: http://form-submission-validation:8080
+
+container:
+  # Provide here AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY generated in MinIO
+  envVars:
+    AWS_ACCESS_KEY_ID: ""
+    AWS_SECRET_ACCESS_KEY: ""
+
+kafka:
+  bootstrapServers: my-cluster-kafka-bootstrap.kafka:9092
+  secretName: kafka-secret-stub
+  clusterName: my-cluster
+  errorHandler:
+    initialInterval: 1500
+    maxElapsedTime: 6000
+    multiplier: 2
+  numPartitions: 15
+  replicationFactor: 1
+  ssl:
+    enabled: false
+
+kafkachecker:
+  enabled: false
+
+keycloak:
+  url: "http://keycloak.user-management:8080"
+  realms:
+    admin: admin
+    mygov-biz: mygov-biz-portal
+
+s3:
+  bucketNameOverride: lowcode-file-storage
+  host: "https://minio:9000"
+  transportProtocol: "https"
+  certSecretName: "minio-tls-secret"
+  certSecretKey: "public.crt"
+
+fileStorageBucket:
+  name: lowcode-file-storage
+
+ingress:
+  enabled: false
+
+istio:
+  sidecar:
+    enabled: false
+
+service:
+  port: 8080
+  type: NodePort
+  nodePort: 30082
+
+serviceAccount:
+  create: true
+
+serviceMonitor:
+  enabled: false
+  interval: 15s
+  scrapePath: /actuator/prometheus
+
+terminationGracePeriodSeconds: 30
+
+otelExporter:
+  endpoint: "http://jaeger-collector.opentelemetry-operator:4318/v1/traces"

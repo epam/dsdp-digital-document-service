@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "GET",
+    "urlPattern": "/api/extended/task/1"
+  },
+  "response": {
+    "status": 200,
+    "body": "{\n  \"id\": \"1\",\n  \"taskDefinitionKey\": \"1\",\n  \"name\": \"name\",\n  \"assignee\": \"officer\",\n  \"description\": \"description\",\n  \"processDefinitionName\": \"processDefinitionName\",\n  \"processInstanceId\": \"1\",\n  \"rootProcessInstanceId\": \"1\",\n  \"processDefinitionId\": \"1\",\n  \"formKey\": \"formKey\",\n  \"suspended\": \"false\",\n  \"eSign\": \"false\"\n}",
+    "headers": {
+      "Content-Type": "application/json"
+    }
+  }
+}

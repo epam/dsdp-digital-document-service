@@ -1,0 +1,192 @@
+dnsWildcard: ""  #  values.example.com
+clusterName: ""  # cluster to deploy
+
+global:
+  deploymentMode: null
+  imageRegistry:
+  imagePullSecrets: []
+
+image:
+  pullPolicy: Always
+  pullSecrets:
+    - regcred
+  repository: digital-document-service
+  tag: latest
+
+config:
+  bpms:
+    url: http://bpms:8080
+
+  fsv:
+    url: http://form-submission-validation:8080
+
+  digitalDocuments:
+    maxFileSize: 100MB
+    maxTotalFileSize: 100MB
+  tracing:
+    samplingProbability: 0.1
+
+extraInitContainers: ""
+
+container:
+  envVars: {}
+  extraVolumes: ""
+  extraVolumeMounts: ""
+
+  livenessProbe: |
+    httpGet:
+      path: /actuator/health/liveness
+      port: {{ .Values.container.port }}
+      httpHeaders:
+        - name: X-B3-Sampled
+          value: "0"
+    failureThreshold: 10
+    initialDelaySeconds: 70
+    periodSeconds: 10
+    successThreshold: 1
+    timeoutSeconds: 5
+  port: 8080
+  readinessProbe: |
+    httpGet:
+      path: /actuator/health/readiness
+      port: {{ .Values.container.port }}
+      httpHeaders:
+        - name: X-B3-Sampled
+          value: "0"
+    failureThreshold: 30
+    initialDelaySeconds: 30
+    periodSeconds: 10
+    successThreshold: 1
+    timeoutSeconds: 1
+  resources:
+    limits: {}
+    requests: {}
+  securityContext: {}
+
+kafka:
+  bootstrapServers: ""  # kafka-cluster-kafka-bootstrap:9093
+  secretName: ""  # [REQUIRED] Secret for kafka integration
+  clusterName: kafka-cluster
+  errorHandler:
+    initialInterval: 1500
+    maxElapsedTime: 6000
+    multiplier: 2
+  numPartitions: 15
+  replicationFactor: 1
+  ssl:
+    certType: PEM
+    enabled: true
+
+kafkachecker:
+  enabled: true
+  image:
+    pullPolicy: IfNotPresent
+    repository: busybox
+    tag: 1.32
+  securityContext:
+    allowPrivilegeEscalation: false
+    runAsGroup: 1000
+    runAsNonRoot: true
+    runAsUser: 1000
+
+keycloak:
+  certificatesEndpoint: /protocol/openid-connect/certs
+  url: ""  # https://keycloak.example.com/auth
+  realms:
+    admin: admin
+    mygov-biz: mygov-biz-portal
+
+s3:
+  bucketName: lowcode-file-storage
+  host: ""  # MinIO host in format [address]:[port]/[address]
+  transportProtocol: "http"  # http/https - Java configuration wait for http/https
+  certSecretName: ""
+  certSecretKey: ""
+
+dnsPolicy: ""
+
+nodeSelector: {}
+
+podAnnotations: {}
+
+podSecurityContext: {}
+
+schedulerName: ""
+
+
+fileStorageBucket:
+  name: lowcode-file-storage
+
+hpa:
+  enabled: false
+  maxReplicas: 3
+  minReplicas: 1
+
+ingress:
+  enabled: true
+  ingressClassName: ""
+
+istio:
+  sidecar:
+    enabled: true
+    requestsLimitsEnabled: true
+    resources:
+      limits: {}
+      replicas: 1
+      requests: {}
+
+extraTrafficExcludeOutboundPorts: "9092,4317,9000,9093,8181"
+
+service:
+  port: 8080
+
+serviceAccount:
+  create: true
+
+serviceMonitor:
+  enabled: false
+  interval: 15s
+  scrapePath: /actuator/prometheus
+
+terminationGracePeriodSeconds: 30
+
+otelExporter:
+  endpoint: "http://jaeger-collector.opentelemetry-operator:4318/v1/traces"
+
+opa:
+  enabled: true
+  image:
+    repository: openpolicyagent/opa
+    tag: 1.14.1-envoy
+    pullPolicy: IfNotPresent
+  port: 8181
+  args:
+    - run
+    - --server
+    - --addr=0.0.0.0:8181
+    - /policy/policy.rego
+  resources:
+    limits: {}
+    requests: {}
+  livenessProbe: |
+    httpGet:
+      path: /health
+      port: {{ .Values.opa.port }}
+    failureThreshold: 3
+    initialDelaySeconds: 10
+    periodSeconds: 10
+    successThreshold: 1
+    timeoutSeconds: 5
+  readinessProbe: |
+    httpGet:
+      path: /health?bundle=true
+      port: {{ .Values.opa.port }}
+    failureThreshold: 3
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    successThreshold: 1
+    timeoutSeconds: 1
+  policy:
+    policy.rego: |
+      package envoy.authz
+      default allow = false

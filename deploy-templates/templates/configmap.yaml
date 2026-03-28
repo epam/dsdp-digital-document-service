@@ -1,0 +1,103 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "digital-document-service.name" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "digital-document-service.labels" . | nindent 4 }}
+data:
+  application.yml: |-
+    server.max-http-request-header-size: 32KB
+    
+    {{- if eq .Values.s3.transportProtocol "https" }}
+    spring:
+      ssl:
+        bundle:
+          pem:
+            aws-ceph:
+              truststore:
+                certificate: ${AWS_CA_BUNDLE:}
+    {{- end }}
+
+    ceph:
+      http-endpoint: ${S3_HOST}
+      bucket: ${FILE_STORAGE_CEPH_BUCKET_NAME}
+      access-key: ${AWS_ACCESS_KEY_ID}
+      secret-key: ${AWS_SECRET_ACCESS_KEY}
+    
+    s3:
+      config:
+        client:
+          protocol: ${S3_TRANSPORT_PROTOCOL}
+        options:
+          pathStyleAccess: true
+      fileStorageBucket:
+        httpEndpoint: ${S3_HOST}
+        name: ${FILE_STORAGE_CEPH_BUCKET_NAME}
+      host: ""
+      port: "80"
+      tls: false
+
+    form-submission-validation.url: {{ .Values.config.fsv.url }}
+    
+    bpms.url: {{ .Values.config.bpms.url }}
+    
+    management:
+    {{- if eq .Values.global.deploymentMode "development" }}
+      endpoints:
+        web:
+          exposure:
+            include: '*'
+      tracing:
+        sampling:
+          probability: 1.0
+    {{- else }}
+      endpoints:
+        web:
+          exposure:
+            include: 'health, prometheus, prometheus-text'
+      tracing:
+        sampling:
+          probability: {{ .Values.config.tracing.samplingProbability }}
+    {{- end }}
+      otlp:
+        tracing:
+          endpoint: {{ .Values.otelExporter.endpoint }}
+
+    platform:
+    {{- if eq .Values.global.deploymentMode "development" }}
+      security:
+        csrf:
+          enabled: false
+    {{- else }}
+      security:
+        csrf:
+          enabled: true
+    {{- end }}
+
+    digital-documents:
+      max-file-size: {{ .Values.config.digitalDocuments.maxFileSize }}
+      max-total-file-size: {{ .Values.config.digitalDocuments.maxTotalFileSize }}
+
+    data-platform:
+      kafka:
+        enabled: true
+        bootstrap: ${KAFKA_BOOTSTRAP_SERVERS}
+        topic-properties:
+          creation:
+            num-partitions: {{ .Values.kafka.numPartitions }}
+            replication-factor: {{ .Values.kafka.replicationFactor }}
+        ssl:
+          enabled: {{ .Values.kafka.ssl.enabled }}
+          keystore-certificate: ${KAFKA_USER_KEYSTORE_CERTIFICATE}
+          keystore-key: ${KAFKA_USER_KEYSTORE_KEY}
+          truststore-certificate: ${KAFKA_CLUSTER_TRUSTSTORE}
+          keystore-type: {{ .Values.kafka.ssl.certType }}
+          truststore-type: {{ .Values.kafka.ssl.certType }}
+        error-handler:
+          initial-interval: {{ .Values.kafka.errorHandler.initialInterval }}
+          max-elapsed-time: {{ .Values.kafka.errorHandler.maxElapsedTime }}
+          multiplier: {{ .Values.kafka.errorHandler.multiplier }}
+        topics:
+          lowcode-file-storage-cleanup-topic: {{ .Values.clusterName }}-{{ .Release.Namespace }}-bpm-lowcode-file-storage-cleanup
+
