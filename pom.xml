@@ -56,7 +56,7 @@
     <wiremock.version>3.3.1</wiremock.version>
     <commons-compress.version>1.28.0</commons-compress.version>
     <json-path.version>2.9.0</json-path.version>
-    <postgresql.version>42.7.9</postgresql.version>
+    <postgresql.version>42.7.11</postgresql.version>
 
     <sonar.coverage.exclusions>
       **/com/epam/digital/data/platform/dgtldcmnt/dto/**,
