@@ -52,6 +52,13 @@ public class WireMockConfig {
     return createAndStartMockServerForUrl(urlStr);
   }
 
+  @Qualifier("opa-agent")
+  @Bean(destroyMethod = "stop")
+  public WireMockServer opaAgent(@Value("${opa.url}") String urlStr)
+        throws MalformedURLException {
+    return createAndStartMockServerForUrl(urlStr);
+  }
+
   private WireMockServer createAndStartMockServerForUrl(String urlStr)
       throws MalformedURLException {
     var url = new URL(urlStr);

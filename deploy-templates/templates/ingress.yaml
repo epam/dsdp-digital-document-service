@@ -4,6 +4,13 @@ kind: Ingress
 metadata:
   name: {{ include "digital-document-service.name" . }}
   namespace: {{ .Release.Namespace }}
+  annotations:
+    {{- if not $.Values.global.disableBackendProtocolHttps }}
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTPS"
+    nginx.ingress.kubernetes.io/proxy-ssl-verify: "on"
+    nginx.ingress.kubernetes.io/proxy-ssl-secret: "{{ .Release.Namespace }}/istio-gateway-tls"
+    nginx.ingress.kubernetes.io/proxy-ssl-name: "istio-ingressgateway.{{ .Release.Namespace }}.svc.cluster.local"
+    {{- end }}
   labels:
     {{- include "digital-document-service.labels" . | nindent 4 }}
 spec:
@@ -18,7 +25,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: {{ include "digital-document-service.name" . }}
+                name: istio-ingressgateway
                 port:
-                  name: api
+                  number: {{ .Values.ingress.istioGatewayPort }}
 {{- end }}

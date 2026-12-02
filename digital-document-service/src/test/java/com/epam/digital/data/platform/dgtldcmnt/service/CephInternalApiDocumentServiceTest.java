@@ -28,6 +28,7 @@ import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocumentDto;
 import com.epam.digital.data.platform.dgtldcmnt.util.unit.FractionalDataSize;
 import com.epam.digital.data.platform.dgtldcmnt.validator.RemoteFileSizeValidator;
 import com.epam.digital.data.platform.starter.errorhandling.exception.ValidationException;
+import com.epam.digital.data.platform.starter.security.jwt.TokenParser;
 import com.epam.digital.data.platform.storage.file.dto.BaseFileMetadataDto;
 import com.epam.digital.data.platform.storage.file.dto.BaseFileMetadataDto.BaseUserMetadataHeaders;
 import com.epam.digital.data.platform.storage.file.dto.FileObjectDto;
@@ -68,7 +69,8 @@ class CephInternalApiDocumentServiceTest {
             new DigitalDocumentsConfigurationProperties(
                 FractionalDataSize.parse("1MB"),
                 FractionalDataSize.parse("1MB"),
-                new ContentConfigurationProperties(""))));
+                new ContentConfigurationProperties(""),
+                10)));
   }
 
   @Test
@@ -77,7 +79,7 @@ class CephInternalApiDocumentServiceTest {
         .size(1024 * 1024 + 1)
         .build();
 
-    assertThrows(ValidationException.class, () -> documentService.put(uploadDto));
+  assertThrows(ValidationException.class, () -> documentService.put(uploadDto));
   }
 
   @Test

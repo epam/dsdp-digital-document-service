@@ -14,7 +14,7 @@
 
 #### Prerequisites:
 
-1. Installed [Java OpenJDK 17](https://openjdk.org/install/), [Maven](https://maven.apache.org/)
+1. Installed [Java OpenJDK 21](https://openjdk.org/install/), [Maven](https://maven.apache.org/)
    and [Docker](https://www.docker.com/).
 2. Maven is configured to use Nexus repository with all needed dependencies.
 3. business-process-management service is configured and running;
@@ -59,7 +59,7 @@ Available properties are following:
 
 #### Prerequisites
 
-1. Installed [Java OpenJDK 17](https://openjdk.org/install/), [Maven](https://maven.apache.org/)
+1. Installed [Java OpenJDK 21](https://openjdk.org/install/), [Maven](https://maven.apache.org/)
    and [Minikube](https://minikube.sigs.k8s.io/docs/start/).
 2. Maven is configured to use Nexus repository with all needed dependencies.
 3. On cluster installed:

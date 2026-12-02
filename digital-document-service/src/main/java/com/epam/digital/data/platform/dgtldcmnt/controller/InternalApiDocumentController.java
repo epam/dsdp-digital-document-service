@@ -20,10 +20,10 @@ import com.epam.digital.data.platform.dgtldcmnt.config.DigitalDocumentsConfigura
 import com.epam.digital.data.platform.dgtldcmnt.dto.GetDocumentDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.InternalApiDocumentMetadataDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.RemoteDocumentDto;
-import com.epam.digital.data.platform.dgtldcmnt.dto.RemoteDocumentMetadataDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocumentDto;
 import com.epam.digital.data.platform.dgtldcmnt.facade.DocumentFacade;
-import com.epam.digital.data.platform.dgtldcmnt.service.InternalApiDocumentService;
+import com.epam.digital.data.platform.dgtldcmnt.service.ProcessInstanceAccessService;
+import com.epam.digital.data.platform.dgtldcmnt.validator.ValidatedRemoteFileLocation;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -35,36 +35,45 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import jakarta.validation.Valid;
+import jakarta.validation.ValidationException;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import static com.epam.digital.data.platform.dgtldcmnt.controller.DigitalDocumentControllerV1.HEADER_X_ACCESS_TOKEN;
+
 @RestController
+@Validated
 @RequiredArgsConstructor
 @RequestMapping("/internal-api/documents")
 @Tag(description = "Digital document service internal Rest API", name = "digital-document-service-internal-api")
+@ConditionalOnProperty(prefix = "drdp", name = "enabled", havingValue = "true")
 public class InternalApiDocumentController {
 
   private final DigitalDocumentsConfigurationProperties digitalDocumentsProperties;
-  private final InternalApiDocumentService internalApiDocumentService;
   private final DocumentFacade documentFacade;
+  private final ProcessInstanceAccessService processInstanceAccessService;
 
   /**
    * Endpoint for uploading document.
    *
    * @param rootProcessInstanceId specified process instance id.
-   * @return {@link RemoteDocumentMetadataDto} with metadata of the stored document.
+   * @return {@link InternalApiDocumentMetadataDto} with metadata of the stored document.
    */
   @PostMapping("/{rootProcessInstanceId}")
   @Operation(summary = "Upload document",
@@ -90,7 +99,7 @@ public class InternalApiDocumentController {
                   @ExampleObject(value = """
                       {
                         "remoteFileLocation": "https://somefilelocation.com",
-                        "filename": "my-file-name.png",
+                        "filename": "my-file-name.png"
                       }""")
               }
           )
@@ -99,7 +108,7 @@ public class InternalApiDocumentController {
           @ApiResponse(
               description = "Returns uploaded document metadata",
               responseCode = "200",
-              content = @Content(schema = @Schema(implementation = RemoteDocumentMetadataDto.class),
+              content = @Content(schema = @Schema(implementation = InternalApiDocumentMetadataDto.class),
                   examples = {
                       @ExampleObject(value = """
                           {
@@ -107,7 +116,7 @@ public class InternalApiDocumentController {
                             "name": "my-file-name.png",
                             "type": "image/png",
                             "checksum": "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-                            "size": 3,
+                            "size": 3
                           }""")
                   })),
           @ApiResponse(
@@ -132,11 +141,21 @@ public class InternalApiDocumentController {
           )
       }
   )
-  public RemoteDocumentMetadataDto upload(
+  public InternalApiDocumentMetadataDto upload(
       @PathVariable("rootProcessInstanceId") String rootProcessInstanceId,
-      @Valid @RequestBody RemoteDocumentDto requestDto) throws IOException {
-    RemoteDocumentMetadataDto metadataDto;
-    var connection = requestDto.getRemoteFileLocation().openConnection();
+      @ValidatedRemoteFileLocation @Valid @RequestBody RemoteDocumentDto requestDto,
+      @RequestHeader(value = HEADER_X_ACCESS_TOKEN) String token) throws IOException {
+    InternalApiDocumentMetadataDto metadataDto;
+    processInstanceAccessService.checkAccess(rootProcessInstanceId, token);
+    var remoteUrl = requestDto.getRemoteFileLocation();
+    var connection = remoteUrl.openConnection();
+    if (connection instanceof HttpURLConnection httpConnection) {
+      httpConnection.setInstanceFollowRedirects(false);
+      int status = httpConnection.getResponseCode();
+      if (status >= 300 && status < 400) {
+        throw new ValidationException("Remote file location redirects are not allowed");
+      }
+    }
     try (InputStream inputStream = connection.getInputStream()) {
       var documentDto = UploadDocumentDto.builder()
           .contentType(connection.getContentType())
@@ -145,7 +164,7 @@ public class InternalApiDocumentController {
           .fileInputStream(new BufferedInputStream(inputStream))
           .rootProcessInstanceId(rootProcessInstanceId)
           .build();
-      metadataDto = internalApiDocumentService.put(documentDto);
+      metadataDto = documentFacade.put(documentDto);
     }
     return metadataDto;
   }
@@ -186,7 +205,9 @@ public class InternalApiDocumentController {
   )
   public ResponseEntity<Resource> download(
       @PathVariable("rootProcessInstanceId") String rootProcessInstanceId,
-      @PathVariable("id") String id) {
+      @PathVariable("id") String id,
+      @RequestHeader(value = HEADER_X_ACCESS_TOKEN) String token) {
+    processInstanceAccessService.checkAccess(rootProcessInstanceId, token);
     var getDocumentDto = GetDocumentDto.builder()
         .rootProcessInstanceId(rootProcessInstanceId)
         .id(id)
@@ -222,7 +243,7 @@ public class InternalApiDocumentController {
                             "name": "my-file-name.png",
                             "type": "image/png",
                             "checksum": "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-                            "size": 3,
+                            "size": 3
                           }""")
                   })),
           @ApiResponse(
@@ -238,7 +259,9 @@ public class InternalApiDocumentController {
       })
   public InternalApiDocumentMetadataDto getMetadata(
       @PathVariable("rootProcessInstanceId") String rootProcessInstanceId,
-      @PathVariable("id") String id) {
+      @PathVariable("id") String id,
+      @RequestHeader(value = HEADER_X_ACCESS_TOKEN) String token) {
+    processInstanceAccessService.checkAccess(rootProcessInstanceId, token);
     return documentFacade.getMetadata(rootProcessInstanceId, id);
   }
 }

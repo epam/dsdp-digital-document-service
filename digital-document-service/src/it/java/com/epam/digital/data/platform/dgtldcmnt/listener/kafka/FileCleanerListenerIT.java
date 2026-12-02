@@ -21,6 +21,7 @@ import static org.awaitility.Awaitility.await;
 import com.epam.digital.data.platform.bpms.api.dto.FileStorageCleanupDto;
 import com.epam.digital.data.platform.dgtldcmnt.BaseIT;
 import com.epam.digital.data.platform.integration.ceph.service.CephService;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
@@ -31,7 +32,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
-import software.amazon.awssdk.utils.StringInputStream;
 
 class FileCleanerListenerIT extends BaseIT {
 
@@ -53,8 +53,8 @@ class FileCleanerListenerIT extends BaseIT {
     var processInstanceId = UUID.randomUUID().toString();
     var fileId = UUID.randomUUID().toString();
     var fileCephKey = String.format("process/%s/%s", processInstanceId, fileId);
-    var fileInputStream = new StringInputStream("some file content");
-    cephService.put(bucket, fileCephKey, "text/plain", Map.of(), fileInputStream);
+    var fileBytes = "some file content".getBytes(StandardCharsets.UTF_8);
+    cephService.put(bucket, fileCephKey, "text/plain", Map.of(), fileBytes);
 
     var dto = new FileStorageCleanupDto(processInstanceId);
     kafkaTemplate.send(topic, dto);

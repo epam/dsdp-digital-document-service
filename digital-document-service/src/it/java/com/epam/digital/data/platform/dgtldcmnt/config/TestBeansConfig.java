@@ -17,13 +17,15 @@
 package com.epam.digital.data.platform.dgtldcmnt.config;
 
 import org.mockito.Mockito;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Primary;
 
 import com.epam.digital.data.platform.dgtldcmnt.facade.DocumentFacade;
 import com.epam.digital.data.platform.dgtldcmnt.service.DigitalDocumentStorageService;
+import com.epam.digital.data.platform.dgtldcmnt.service.FileCompressionService;
 import com.epam.digital.data.platform.dgtldcmnt.service.InternalApiDocumentService;
+import com.epam.digital.data.platform.dgtldcmnt.service.ProcessInstanceAccessService;
 import com.epam.digital.data.platform.starter.kafka.config.properties.KafkaProperties;
 
 @Configuration
@@ -38,13 +40,25 @@ public class TestBeansConfig {
   public InternalApiDocumentService testInternalApiDocumentService() {
     return Mockito.mock(InternalApiDocumentService.class);
   }
+
   @Bean
   public KafkaProperties testKafkaProperties() {
     return Mockito.mock(KafkaProperties.class);
   }
+
   @Bean
-  @Primary
+  @ConditionalOnMissingBean
   public DigitalDocumentStorageService testDigitalDocumentStorageService() {
     return Mockito.mock(DigitalDocumentStorageService.class);
+  }
+
+  @Bean
+  public FileCompressionService testFileCompressionService() {
+    return Mockito.mock(FileCompressionService.class);
+  }
+
+  @Bean
+  public ProcessInstanceAccessService testProcessInstanceAccessService() {
+    return Mockito.mock(ProcessInstanceAccessService.class);
   }
 }

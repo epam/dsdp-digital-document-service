@@ -23,16 +23,15 @@ import com.epam.digital.data.platform.dgtldcmnt.dto.DocumentMetadataDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.DocumentMetadataSearchRequestDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocumentFromUserFormDto;
 import com.epam.digital.data.platform.starter.security.jwt.JwtAuthenticationFilter;
-import com.fasterxml.jackson.core.type.TypeReference;
+import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.WireMock;
-import com.google.common.base.Strings;
-import com.google.common.io.ByteStreams;
 import com.jayway.jsonpath.DocumentContext;
 import com.jayway.jsonpath.JsonPath;
 import lombok.SneakyThrows;
-import org.apache.commons.codec.digest.DigestUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
@@ -43,13 +42,14 @@ import java.io.ByteArrayInputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodyHandlers;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import tools.jackson.core.type.TypeReference;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -66,6 +66,10 @@ class DocumentControllerIT extends BaseIT {
   private final String formKey = "upload-test";
   private final byte[] data = new byte[]{1};
   private final Set<String> fileIds = Set.of();
+
+  @Autowired
+  @Qualifier("opa-agent")
+  private WireMockServer opaAgent;
 
   @LocalServerPort
   private int port;
@@ -89,7 +93,6 @@ class DocumentControllerIT extends BaseIT {
     assertThat(response.getType()).isEqualTo(contentType);
     assertThat(response.getSize()).isEqualTo(1L);
     assertThat(response.getId()).isNotNull();
-    assertThat(response.getChecksum()).isEqualTo(DigestUtils.sha256Hex(data));
     var expectedUrl = UriComponentsBuilder.newInstance().scheme("https").host(host)
         .pathSegment("documents")
         .pathSegment(rootProcessInstanceId)
@@ -114,7 +117,7 @@ class DocumentControllerIT extends BaseIT {
         .build()
         .toUri();
 
-    var fileData = Strings.repeat("file", 65535); // ~256KB
+    var fileData = "file".repeat(65535); // ~256KB
     var requestData =
         "--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"file.csv\"\r\nContent-Type: text/csv\r\n\r\n"
             + fileData + "\r\n--$boundary--";
@@ -156,7 +159,6 @@ class DocumentControllerIT extends BaseIT {
     assertThat(response.getType()).isEqualTo(contentType);
     assertThat(response.getSize()).isEqualTo(1L);
     assertThat(response.getId()).isNotNull();
-    assertThat(response.getChecksum()).isEqualTo(DigestUtils.sha256Hex(data));
     var expectedUrl = UriComponentsBuilder.newInstance().scheme("https").host(host)
         .pathSegment("documents")
         .pathSegment(rootProcessInstanceId)
@@ -211,7 +213,6 @@ class DocumentControllerIT extends BaseIT {
     assertThat(response.size()).isOne();
     assertThat(response.get(0).getName()).isEqualTo(filename);
     assertThat(response.get(0).getType()).isEqualTo(contentType);
-    assertThat(response.get(0).getChecksum()).isEqualTo(DigestUtils.sha256Hex(data));
     var expectedUrl = UriComponentsBuilder.newInstance().scheme("https").host(host)
         .pathSegment("documents")
         .pathSegment(rootProcessInstanceId)
@@ -271,6 +272,12 @@ class DocumentControllerIT extends BaseIT {
 
   @Test
   void shouldDeleteFileById() throws Exception {
+    opaAgent.stubFor(WireMock.post(urlPathEqualTo("/v1/data/envoy/authz/allow"))
+                .willReturn(aResponse()
+                      .withStatus(200)
+                      .withHeader("Content-Type", "application/json")
+                      .withBody("{\"result\": true}")));
+
     var documentMetadataDto = uploadFile(filename, contentType, data, createDocumentContextDto());
     var id = documentMetadataDto.getId();
 
@@ -316,7 +323,6 @@ class DocumentControllerIT extends BaseIT {
     assertThat(response.size()).isOne();
     assertThat(response.get(0).getName()).isEqualTo(filename);
     assertThat(response.get(0).getType()).isEqualTo(contentType);
-    assertThat(response.get(0).getChecksum()).isEqualTo(DigestUtils.sha256Hex(data));
   }
 
   @SneakyThrows
@@ -333,7 +339,7 @@ class DocumentControllerIT extends BaseIT {
             .file(new MockMultipartFile("file", filename, contentType, data))
             .header(JwtAuthenticationFilter.AUTHORIZATION_HEADER, accessToken)
             .header(DocumentController.X_FORWARDED_HOST_HEADER, host)
-            .param("fileIds", objectMapper.writeValueAsString(fileIds)))
+            .param("fileIds", jsonMapper.writeValueAsString(fileIds)))
         .andExpect(status().isOk())
         .andReturn()
         .getResponse()
@@ -357,46 +363,47 @@ class DocumentControllerIT extends BaseIT {
     taskById.setId(taskId);
     taskById.setAssignee(assignee);
     taskById.setRootProcessInstanceId(rootProcessInstanceId);
-    bpmServer.addStubMapping(
-        stubFor(WireMock.get(urlPathEqualTo("/api/extended/task/" + taskId))
+    bpmServer.stubFor(WireMock.get(urlPathEqualTo("/api/extended/task/" + taskId))
             .willReturn(aResponse()
                 .withHeader("Content-Type", "application/json")
                 .withStatus(200)
-                .withBody(objectMapper.writeValueAsString(taskById)))
-        )
-    );
+                .withBody(jsonMapper.writeValueAsString(taskById)))
+        );
   }
 
   private void mockBpmsGetProcessInstanceById(String rootProcessInstanceId) {
-    bpmServer.addStubMapping(
-        stubFor(WireMock.get(urlPathEqualTo("/api/history/process-instance/" + rootProcessInstanceId))
+    bpmServer.stubFor(WireMock.get(urlPathEqualTo("/api/history/process-instance/" + rootProcessInstanceId))
             .willReturn(aResponse()
                 .withHeader("Content-Type", "application/json")
                 .withStatus(200)
-                .withBody("{\"id\": \"" + rootProcessInstanceId + "\", \"state\": \"ACTIVE\"}"))));
+                .withBody("{\"id\": \"" + rootProcessInstanceId + "\", \"state\": \"ACTIVE\"}")));
   }
 
   @SneakyThrows
   private void mockFormProviderGetFormMetadata(String formKey, String fieldName,
       String formMetadataPath) {
-    var formMetadata = new String(ByteStreams.toByteArray(
-        Objects.requireNonNull(BaseIT.class.getResourceAsStream(formMetadataPath))));
-    formValidationServer.addStubMapping(
-        stubFor(WireMock.post(urlPathEqualTo(
+    var formMetadata = readResource(formMetadataPath);
+    formValidationServer.stubFor(WireMock.post(urlPathEqualTo(
                 String.format("/api/form-submissions/%s/fields/%s/validate", formKey, fieldName)))
             .willReturn(aResponse()
                 .withHeader("Content-Type", "application/json")
                 .withStatus(200)
-                .withBody(formMetadata))));
+                .withBody(formMetadata)));
+  }
+
+  @SneakyThrows
+  private String readResource(String path) {
+    try (var inputStream = Objects.requireNonNull(BaseIT.class.getResourceAsStream(path))) {
+      return new String(inputStream.readAllBytes(), StandardCharsets.UTF_8);
+    }
   }
 
   @SneakyThrows
   private void mockCheckFieldNames(String formKey) {
-    formValidationServer.addStubMapping(
-        stubFor(WireMock.post(
+    formValidationServer.stubFor(WireMock.post(
                 urlPathEqualTo(String.format("/api/form-submissions/%s/fields/check", formKey)))
             .willReturn(aResponse()
                 .withHeader("Content-Type", "application/json")
-                .withStatus(200))));
+                .withStatus(200)));
   }
 }

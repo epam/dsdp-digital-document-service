@@ -16,7 +16,7 @@
 
 package com.epam.digital.data.platform.dgtldcmnt.service;
 
-import com.epam.digital.data.platform.dgtldcmnt.dto.RemoteDocumentMetadataDto;
+import com.epam.digital.data.platform.dgtldcmnt.dto.InternalApiDocumentMetadataDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocumentDto;
 import com.epam.digital.data.platform.dgtldcmnt.validator.RemoteFileSizeValidator;
 import com.epam.digital.data.platform.dgtldcmnt.wrapper.Sha256DigestCalculatingInputStream;
@@ -38,17 +38,24 @@ import org.springframework.stereotype.Service;
 
 /**
  * The service for management of the documents based on ceph storage.
+ *
+ * @see InternalApiDocumentService
+ * @deprecated This service implements the DRDP document management approach based on direct Ceph storage access.
+ * It is no longer used and is kept only for backward compatibility.
+ * <p>
+ * Use the new document API instead (backed by the {@link DigitalDocumentStorageService} implementation).
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 @Primary
+@Deprecated(forRemoval = true)
 public class CephInternalApiDocumentService implements InternalApiDocumentService {
 
   private final FileStorageService storage;
   private final RemoteFileSizeValidator validator;
 
-  public RemoteDocumentMetadataDto put(UploadDocumentDto documentDto) {
+  public InternalApiDocumentMetadataDto put(UploadDocumentDto documentDto) {
     validator.validate(documentDto.getSize());
     
     var fileId = UUID.randomUUID().toString();
@@ -56,7 +63,6 @@ public class CephInternalApiDocumentService implements InternalApiDocumentServic
     var sha256DigestCalculatingIS = new Sha256DigestCalculatingInputStream(validateLengthIS);
     log.info("Downloading file {} from remote URI and uploading it to the storage in process {}",
         documentDto.getFilename(), documentDto.getRootProcessInstanceId());
-
     var userMetadata = buildUserMetadata(fileId, documentDto.getFilename());
     var fileMetadata = new BaseFileMetadataDto(
         documentDto.getSize(), documentDto.getContentType(), userMetadata);
@@ -68,8 +74,8 @@ public class CephInternalApiDocumentService implements InternalApiDocumentServic
     try {
       resultMetadata = storage.save(documentDto.getRootProcessInstanceId(), fileId, fileObjectDto);
     } catch (CephCommunicationException e) {
-      if(e.getCause() instanceof ValidationException) {
-        throw (ValidationException)e.getCause();
+      if (e.getCause() instanceof ValidationException) {
+        throw (ValidationException) e.getCause();
       }
       throw e;
     }
@@ -77,12 +83,12 @@ public class CephInternalApiDocumentService implements InternalApiDocumentServic
     userMetadata.put(BaseUserMetadataHeaders.CHECKSUM.getName(), checksum);
     storage.setUserMetadata(documentDto.getRootProcessInstanceId(), fileId, userMetadata);
     log.debug("File {} uploaded. Id {}", documentDto.getFilename(), fileId);
-    return toRemoteDocumentMetadataDto(resultMetadata, checksum);
+    return toInternalApiDocumentMetadataDto(resultMetadata, checksum);
   }
 
-  private RemoteDocumentMetadataDto toRemoteDocumentMetadataDto(BaseFileMetadataDto metadataDto,
+  private InternalApiDocumentMetadataDto toInternalApiDocumentMetadataDto (BaseFileMetadataDto metadataDto,
       String sha256Digest) {
-    return RemoteDocumentMetadataDto.builder()
+    return InternalApiDocumentMetadataDto.builder()
         .id(metadataDto.getId())
         .name(metadataDto.getFilename())
         .type(metadataDto.getContentType())

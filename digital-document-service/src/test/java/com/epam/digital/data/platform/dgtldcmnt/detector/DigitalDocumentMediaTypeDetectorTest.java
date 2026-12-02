@@ -17,10 +17,10 @@
 package com.epam.digital.data.platform.dgtldcmnt.detector;
 
 import com.epam.digital.data.platform.dgtldcmnt.constant.DocumentConstants;
-import java.io.BufferedInputStream;
-import java.io.InputStream;
 import lombok.SneakyThrows;
 import org.apache.tika.detect.Detector;
+import org.apache.tika.io.TikaInputStream;
+import org.apache.tika.parser.ParseContext;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.mime.MediaType;
@@ -30,9 +30,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
-import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.mockito.junit.jupiter.MockitoExtension;
 
-@ExtendWith(SpringExtension.class)
+@ExtendWith(MockitoExtension.class)
 class DigitalDocumentMediaTypeDetectorTest {
 
   @InjectMocks
@@ -42,32 +42,34 @@ class DigitalDocumentMediaTypeDetectorTest {
   Detector defaultDetector;
 
   @Mock
-  InputStream inputStream;
+  TikaInputStream inputStream;
+  @Mock
+  ParseContext context;
   @Mock
   Metadata metadata;
 
   @Test
   @SneakyThrows
   void detectNotSignedFile() {
-    Mockito.doReturn(MediaType.OCTET_STREAM).when(defaultDetector).detect(inputStream, metadata);
+    Mockito.doReturn(MediaType.OCTET_STREAM).when(defaultDetector).detect(inputStream, metadata, context);
 
-    Assertions.assertThat(detector.detect(inputStream, metadata))
+    Assertions.assertThat(detector.detect(inputStream, metadata, context))
         .isEqualTo(MediaType.OCTET_STREAM);
 
-    Mockito.verify(defaultDetector).detect(inputStream, metadata);
+    Mockito.verify(defaultDetector).detect(inputStream, metadata, context);
   }
 
   @Test
   @SneakyThrows
   void detectSignedFileButExtensionIsP7s() {
     Mockito.doReturn(MediaType.parse(DocumentConstants.SIGNATURE_TYPE)).when(defaultDetector)
-        .detect(inputStream, metadata);
+        .detect(inputStream, metadata, context);
     Mockito.doReturn("file.docx.p7s").when(metadata).get(TikaCoreProperties.RESOURCE_NAME_KEY);
 
-    Assertions.assertThat(detector.detect(inputStream, metadata))
+    Assertions.assertThat(detector.detect(inputStream, metadata, context))
         .isEqualTo(MediaType.parse(DocumentConstants.SIGNATURE_TYPE));
 
-    Mockito.verify(defaultDetector).detect(inputStream, metadata);
+    Mockito.verify(defaultDetector).detect(inputStream, metadata, context);
     Mockito.verify(metadata).get(TikaCoreProperties.RESOURCE_NAME_KEY);
   }
 
@@ -75,16 +77,16 @@ class DigitalDocumentMediaTypeDetectorTest {
   @SneakyThrows
   void detectSignedFileButExtensionIsNotP7s() {
     Mockito.doReturn(MediaType.parse(DocumentConstants.SIGNATURE_TYPE))
-            .when(defaultDetector).detect(inputStream, metadata);
-    Mockito.when(defaultDetector.detect(Mockito.any(BufferedInputStream.class), Mockito.eq(metadata)))
+            .when(defaultDetector).detect(inputStream, metadata, context);
+    Mockito.when(defaultDetector.detect(Mockito.argThat(stream -> stream != inputStream), Mockito.eq(metadata), Mockito.eq(context)))
             .thenReturn(MediaType.parse("application/pdf"));
     Mockito.doReturn("file.pdf").when(metadata).get(TikaCoreProperties.RESOURCE_NAME_KEY);
 
-    Assertions.assertThat(detector.detect(inputStream, metadata))
+    Assertions.assertThat(detector.detect(inputStream, metadata, context))
             .isEqualTo(MediaType.parse("application/pdf"));
 
-    Mockito.verify(defaultDetector).detect(inputStream, metadata);
-    Mockito.verify(defaultDetector).detect(Mockito.any(BufferedInputStream.class), Mockito.eq(metadata));
+    Mockito.verify(defaultDetector).detect(inputStream, metadata, context);
+    Mockito.verify(defaultDetector).detect(Mockito.argThat(stream -> stream != inputStream), Mockito.eq(metadata), Mockito.eq(context));
     Mockito.verify(metadata).get(TikaCoreProperties.RESOURCE_NAME_KEY);
     Mockito.verify(inputStream).mark(65601);
     Mockito.verify(inputStream).readNBytes(65);

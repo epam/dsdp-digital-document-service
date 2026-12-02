@@ -19,10 +19,13 @@ package com.epam.digital.data.platform.dgtldcmnt.exception;
 import com.epam.digital.data.platform.dgtldcmnt.config.DigitalDocumentsConfigurationProperties;
 import com.epam.digital.data.platform.dgtldcmnt.constant.DocumentConstants;
 import com.epam.digital.data.platform.dgtldcmnt.validator.AllowedUploadedDocument;
+import com.epam.digital.data.platform.dgtldcmnt.validator.ValidatedRemoteFileLocation;
 import com.epam.digital.data.platform.integration.formprovider.exception.BatchFileMaxSizeException;
 import com.epam.digital.data.platform.starter.errorhandling.BaseRestExceptionHandler;
 import com.epam.digital.data.platform.starter.errorhandling.dto.SystemErrorDto;
+import com.epam.digital.data.platform.starter.errorhandling.dto.ValidationErrorDto;
 import com.epam.digital.data.platform.storage.file.exception.FileNotFoundException;
+import jakarta.annotation.Nonnull;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import java.lang.annotation.Annotation;
@@ -31,45 +34,48 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.MDC;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
-import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.server.UnsupportedMediaTypeStatusException;
 
 @Slf4j
 @ControllerAdvice
 @RequiredArgsConstructor
-public class RestExceptionHandler {
+public class RestExceptionHandler extends BaseRestExceptionHandler {
   private static final String FILE_SIZE_IS_TOO_LARGE_CODE = "FILE_SIZE_IS_TOO_LARGE";
   private static final String BATCH_FILE_SIZE_IS_TOO_LARGE_CODE = "BATCH_FILE_SIZE_IS_TOO_LARGE";
+  private static final String DOCUMENT_SEARCH_LIMIT_EXCEEDED_CODE = "DOCUMENT_SEARCH_LIMIT_EXCEEDED";
 
   private final DigitalDocumentsConfigurationProperties digitalDocumentsProperties;
 
-  /**
-   * It handles base spring-validation/servlet 'bad request' exceptions and wraps it into
-   * {@link SystemErrorDto}.
-   *
-   * @param ex an exception to handle.
-   * @return response entity with {@link SystemErrorDto}.
-   */
-  @ExceptionHandler({
-      MethodArgumentNotValidException.class,
-      MissingServletRequestPartException.class
-  })
-  public ResponseEntity<SystemErrorDto> handleBadRequest(Exception ex) {
-    var error = SystemErrorDto.builder()
-        .traceId(MDC.get(BaseRestExceptionHandler.TRACE_ID_KEY))
-        .code(String.valueOf(HttpStatus.BAD_REQUEST.value()))
-        .message(ex.getMessage())
+  @ExceptionHandler(jakarta.validation.ValidationException.class)
+  public ResponseEntity<ValidationErrorDto> handleJakartaValidationException(
+      jakarta.validation.ValidationException ex) {
+    log.warn("User data validation is not passed", ex);
+    if (ex.getCause() instanceof UnsupportedMediaTypeStatusException cause) {
+      var error = ValidationErrorDto.builder()
+          .traceId(MDC.get(TRACE_ID_KEY))
+          .code(String.valueOf(HttpStatus.UNSUPPORTED_MEDIA_TYPE.value()))
+          .message(HttpStatus.UNSUPPORTED_MEDIA_TYPE.getReasonPhrase())
+          .messageKey(cause.getReason())
+          .messageParameters(getSupportedExtensions())
+          .build();
+      return new ResponseEntity<>(error, HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+    }
+
+    var error = ValidationErrorDto.builder()
+        .traceId(MDC.get(TRACE_ID_KEY))
+        .code(String.valueOf(HttpStatus.UNPROCESSABLE_ENTITY.value()))
+        .message(HttpStatus.UNPROCESSABLE_ENTITY.getReasonPhrase())
         .messageKey(ex.getMessage())
         .build();
-    log.error("Bad request error", ex);
-    return new ResponseEntity<>(error, HttpStatus.BAD_REQUEST);
+    return new ResponseEntity<>(error, HttpStatus.UNPROCESSABLE_ENTITY);
   }
 
   @ExceptionHandler(FileNotFoundException.class)
@@ -80,20 +86,8 @@ public class RestExceptionHandler {
         .message(ex.getMessage())
         .messageKey(ex.getMessage())
         .build();
-    log.error("Document not found error", ex);
+    log.warn("Document not found error", ex);
     return new ResponseEntity<>(error, HttpStatus.NOT_FOUND);
-  }
-
-  @ExceptionHandler(AccessDeniedException.class)
-  public ResponseEntity<SystemErrorDto> handleAccessDeniedException(AccessDeniedException ex) {
-    var error = SystemErrorDto.builder()
-        .traceId(MDC.get(BaseRestExceptionHandler.TRACE_ID_KEY))
-        .code(String.valueOf(HttpStatus.FORBIDDEN.value()))
-        .message(ex.getMessage())
-        .messageKey(ex.getMessage())
-        .build();
-    log.warn(BaseRestExceptionHandler.ACCESS_IS_DENIED, ex);
-    return new ResponseEntity<>(error, HttpStatus.FORBIDDEN);
   }
 
   @ExceptionHandler(UnsupportedMediaTypeStatusException.class)
@@ -110,8 +104,8 @@ public class RestExceptionHandler {
     return new ResponseEntity<>(error, HttpStatus.UNSUPPORTED_MEDIA_TYPE);
   }
 
-  @ExceptionHandler
-  public ResponseEntity<SystemErrorDto> handleConstraintViolationException(
+  @ExceptionHandler(ConstraintViolationException.class)
+  public ResponseEntity<SystemErrorDto> handleJakartaConstraintViolationException(
       ConstraintViolationException exception) {
     var error = SystemErrorDto.builder()
         .traceId(MDC.get(BaseRestExceptionHandler.TRACE_ID_KEY))
@@ -125,7 +119,14 @@ public class RestExceptionHandler {
       error.setCode(HttpStatus.UNPROCESSABLE_ENTITY.getReasonPhrase());
       return new ResponseEntity<>(error, HttpStatus.UNPROCESSABLE_ENTITY);
     }
-    log.error("Constraint violation exception");
+    if (annotation instanceof ValidatedRemoteFileLocation) {
+      log.warn(exception.getMessage());
+      error.setMessageKey(getConstraintMessage(exception));
+      error.setMessage(exception.getMessage());
+      error.setCode(HttpStatus.UNPROCESSABLE_ENTITY.getReasonPhrase());
+      return new ResponseEntity<>(error, HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+    log.error("Constraint violation exception", exception);
     error.setMessage(exception.getMessage());
     error.setCode(HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase());
     return new ResponseEntity<>(error, HttpStatus.INTERNAL_SERVER_ERROR);
@@ -142,13 +143,14 @@ public class RestExceptionHandler {
         .message(message)
         .messageKey(message)
         .build();
-    log.error("File at specified URL not found");
+    log.error("File at specified URL not found", exception);
     return new ResponseEntity<>(error, HttpStatus.INTERNAL_SERVER_ERROR);
   }
 
-  @ExceptionHandler(MaxUploadSizeExceededException.class)
-  public ResponseEntity<SystemErrorDto> handleMaxFileSizeExceeded(
-      MaxUploadSizeExceededException ex) {
+  @Override
+  protected ResponseEntity<Object> handleMaxUploadSizeExceededException(
+      @Nonnull MaxUploadSizeExceededException ex, @Nonnull HttpHeaders headers,
+      @Nonnull HttpStatusCode status, @Nonnull WebRequest request) {
     var message = String.format("The size of the uploaded file exceeds %sMB",
         digitalDocumentsProperties.getMaxFileSize().toMegabytes());
     var error = SystemErrorDto.builder()

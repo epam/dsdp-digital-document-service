@@ -17,30 +17,71 @@
 package com.epam.digital.data.platform.dgtldcmnt.listener.kafka;
 
 import com.epam.digital.data.platform.bpms.api.dto.FileStorageCleanupDto;
-import com.epam.digital.data.platform.dgtldcmnt.facade.DocumentFacade;
+import com.epam.digital.data.platform.dgtldcmnt.facade.DocumentAuditFacade;
+import com.epam.digital.data.platform.dgtldcmnt.service.DigitalDocumentStorageService;
+import com.epam.digital.data.platform.storage.file.service.DocumentMetadataService;
 import net.bytebuddy.utility.RandomString;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.Mockito;
-import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.mockito.junit.jupiter.MockitoExtension;
 
-@ExtendWith(SpringExtension.class)
+import java.util.List;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+
+@ExtendWith(MockitoExtension.class)
 class FileCleanerListenerTest {
 
   @InjectMocks
   FileCleanerListener listener;
   @Mock
-  DocumentFacade facade;
+  DigitalDocumentStorageService digitalDocumentStorageService;
+  @Mock
+  DocumentMetadataService documentMetadataService;
+  @Mock
+  DocumentAuditFacade documentAuditFacade;
 
   @Test
-  void processFileCleanupMessage() {
+  void processFileCleanupMessages_shouldDeleteFilesAndSendSuccessAudit() {
+    // given
     var processInstanceId = RandomString.make();
+    var documentId1 = RandomString.make();
+    var documentId2 = RandomString.make();
     var dto = new FileStorageCleanupDto(processInstanceId);
+    Mockito.when(documentMetadataService.findDocumentIdByApplicationId(processInstanceId))
+        .thenReturn(List.of(documentId1, documentId2));
 
+    // when
     listener.processFileCleanupMessages(dto);
 
-    Mockito.verify(facade).delete(processInstanceId);
+    // then
+    verify(digitalDocumentStorageService).delete(documentId1);
+    verify(digitalDocumentStorageService).delete(documentId2);
+    verify(documentMetadataService).deleteByApplicationIds(Set.of(processInstanceId));
+    verify(documentAuditFacade).sendDeleteSystemAuditOnSuccess(documentId1, processInstanceId);
+    verify(documentAuditFacade).sendDeleteSystemAuditOnSuccess(documentId2, processInstanceId);
+  }
+
+  @Test
+  void processFileCleanupMessages_shouldSendFailureAuditAndRethrow_whenDeleteFails() {
+    // given
+    var processInstanceId = RandomString.make();
+    var documentId = RandomString.make();
+    var dto = new FileStorageCleanupDto(processInstanceId);
+    var exception = new RuntimeException("S3 error");
+    Mockito.when(documentMetadataService.findDocumentIdByApplicationId(processInstanceId))
+        .thenReturn(List.of(documentId));
+    doThrow(exception).when(digitalDocumentStorageService).delete(documentId);
+
+    // when / then
+    assertThatThrownBy(() -> listener.processFileCleanupMessages(dto))
+        .isSameAs(exception);
+    verify(documentAuditFacade).sendDeleteSystemAuditOnFailure(documentId, processInstanceId, exception);
   }
 }

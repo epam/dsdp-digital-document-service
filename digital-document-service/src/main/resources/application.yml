@@ -2,11 +2,14 @@ server:
   port: 8080
 
 spring:
+  cloud:
+    openfeign:
+      lazy-attributes-resolution: true
+  jpa:
+    hibernate:
+      ddl-auto: none
   application:
     name: digital-document-service
-  autoconfigure:
-    exclude:
-      - org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration
 
 # Configuration => prometheus.yml:
 #   scrape_configs:
@@ -18,22 +21,29 @@ management:
         enabled: true
         fields: x-request-id
       remote-fields: x-request-id, x-access-token
-    enabled: true
+    export:
+      enabled: true
     sampling:
       probability: 1.0
+  opentelemetry:
+    enabled: false
   endpoints:
+    access:
+      default: none
     web:
       exposure:
-        include: 'health'
+        include: "health"
   endpoint:
     health:
-      enabled: true
-      show-details: always
+      access: read-only
+      show-details: never
       group:
         liveness:
           include: livenessState
         readiness:
-          include: readinessState
+          include: readinessState, db
+    prometheus:
+      access: read-only
   health:
     livenessstate:
       enabled: true
@@ -50,10 +60,17 @@ springdoc:
 
 platform:
   logging:
-    aspect:
-      enabled: false
     primary-url:
       enabled: true
+  security:
+    whitelist:
+      - /swagger
+      - /v3/api-docs/**
+      - /swagger-ui/**
+      - /actuator/health/liveness
+      - /actuator/health/readiness
+      - /actuator/prometheus
+      - /openapi
 
 ceph:
   bucket: ${CEPH_BUCKET_NAME:bucket}
@@ -71,16 +88,26 @@ logbook:
     - /openapi
   obfuscate:
     headers:
+      - authorization
+      - proxy-authorization
+      - set-cookie
       - x-access-token
       - x-id-token
       - x-userinfo
       - cookie
+      - baggage
 
 digital-documents:
   max-file-size: 100MB
   max-total-file-size: 100MB
+  max-documents-per-search-request: 10
   content:
     disposition-type: attachment
+  opa:
+    enabled: false
+
+drdp:
+  enabled: false
 
 data-platform:
   kafka:
@@ -101,3 +128,10 @@ data-platform:
         enabled: true
     topics:
       lowcode-file-storage-cleanup-topic: bpm-lowcode-file-storage-cleanup
+
+opa:
+  url: http://localhost:8181
+  path: /v1/data/envoy/authz/allow
+
+logging:
+  config: classpath:log4j2-json-console.xml

@@ -3,9 +3,6 @@ version: '3.1'
 services:
   service:
     build: .
-    platform: linux/x86_64
-    container_name: digital-document-service
-    user: root
     ports:
       - "8080:8080"
       - "5005:5005"
@@ -13,10 +10,24 @@ services:
       JAVA_OPTS: "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005 -Dspring.profiles.active=local"
       SPRING_PROFILES_ACTIVE: local
     depends_on:
+      - postgres
       - kafka
       - business-process-management-mock
       - form-submission-validation-mock
       - minio
+    networks:
+      - app-network
+
+  postgres:
+    image: postgres:18.4
+    environment:
+      POSTGRES_DB: digital_document
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
     networks:
       - app-network
 
@@ -32,7 +43,7 @@ services:
       - app-network
 
   business-process-management-mock:
-    image: holomekc/wiremock-gui:3.3.1.5
+    image: holomekc/wiremock-gui:3.13.98
     container_name: business-process-management-mock
     ports:
       - "8100:8080"
@@ -42,12 +53,28 @@ services:
       - app-network
 
   form-submission-validation-mock:
-    image: holomekc/wiremock-gui:3.3.1.5
+    image: holomekc/wiremock-gui:3.13.98
     container_name: form-submission-validation-mock
     ports:
       - "8082:8080"
     volumes:
       - ./docker-local/form-submission-validation-mock:/home/wiremock/mappings
+    networks:
+      - app-network
+
+  opa:
+    image: openpolicyagent/opa:1.14.1-envoy
+    platform: linux/amd64
+    container_name: opa
+    command:
+      - "run"
+      - "--server"
+      - "--addr=0.0.0.0:8181"
+      - "/policies"
+    volumes:
+      - ./docker-local/opa:/policies
+    ports:
+      - "8181:8181"
     networks:
       - app-network
 
@@ -70,3 +97,7 @@ services:
 networks:
   app-network:
     driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local

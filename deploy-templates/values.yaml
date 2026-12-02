@@ -1,10 +1,20 @@
 dnsWildcard: ""  #  values.example.com
+logLevel: "info"
 clusterName: ""  # cluster to deploy
+
+certificate:
+  kafka:
+    enabled: false
+  postgres:
+    enabled: false
+  issuerName: ""
 
 global:
   deploymentMode: null
   imageRegistry:
   imagePullSecrets: []
+  drdp:
+    enabled: false
 
 image:
   pullPolicy: Always
@@ -12,10 +22,33 @@ image:
     - regcred
   repository: digital-document-service
   tag: latest
+  digest: ""
 
 config:
+  spring:
+    cloud:
+      openfeign:
+        lazy-attributes-resolution: true
+        client:
+          config:
+            default:
+              connectTimeout: 5000
+              readTimeout: 30000
+        httpclient:
+          hc5:
+            enabled: true
+          maxConnections: 200
+          maxConnectionsPerRoute: 50
   bpms:
     url: http://bpms:8080
+  data-platform:
+    datasource:
+      connectionTimeout: 4000
+      maxPoolSize: 10
+  platform:
+    security:
+      csrf:
+        enabled: true
 
   fsv:
     url: http://form-submission-validation:8080
@@ -23,13 +56,31 @@ config:
   digitalDocuments:
     maxFileSize: 100MB
     maxTotalFileSize: 100MB
+    maxDocumentsPerSearchRequest: 10
+    compression:
+      enabled: false
+    compressionParams:
+      imageMaxWidth: 0
+      imageMaxHeight: 0
+      compressionQuality: -1
+      minCompressibleFileSize: 1MB
+    scheduled:
+      cleanDocuments:
+        enabled: true
+        cron: "0 0 23 * * *"
+        timezone: UTC
+        batchSize: 500
   tracing:
     samplingProbability: 0.1
+
+  audit:
+    kafka:
+      schemaRegistryUrl: ""  # Schema registry URL for audit Kafka producer
 
 extraInitContainers: ""
 
 container:
-  envVars: {}
+  extraEnvVars: ""
   extraVolumes: ""
   extraVolumeMounts: ""
 
@@ -63,9 +114,26 @@ container:
     requests: {}
   securityContext: {}
 
+postgres:
+  database: "digital_document"
+  databaseOverwrite: ""  # If name not <.Values.clusterName>-< .Release.Namespace >-< .Values.postgres.database >
+  integrationSecretName: "postgresql-connection-details"
+  appSecretName: "postgresql-app-secrets"
+  # optianoal parameters if secret does not include connection parameters
+  host: ""
+  port: ""
+  ssl:
+    enabled: false
+    mountPath: /etc/x509/pg
+    defaultMode: 0440
+    caFile: cacert
+    certFile: cert
+    keyFile: key_der
+
 kafka:
   bootstrapServers: ""  # kafka-cluster-kafka-bootstrap:9093
   secretName: ""  # [REQUIRED] Secret for kafka integration
+  schemaRegistrySecretName: ""  # [REQUIRED] Secret for schema registry integration
   clusterName: kafka-cluster
   errorHandler:
     initialInterval: 1500
@@ -77,39 +145,62 @@ kafka:
     certType: PEM
     enabled: true
 
-kafkachecker:
-  enabled: true
-  image:
-    pullPolicy: IfNotPresent
-    repository: busybox
-    tag: 1.32
-  securityContext:
-    allowPrivilegeEscalation: false
-    runAsGroup: 1000
-    runAsNonRoot: true
-    runAsUser: 1000
-
 keycloak:
   certificatesEndpoint: /protocol/openid-connect/certs
   url: ""  # https://keycloak.example.com/auth
   realms:
     admin: admin
     mygov-biz: mygov-biz-portal
+    officerPortal: officer-portal
+
+trustedSystem:
+  allowedClient: "external-task-user"
 
 s3:
   bucketName: lowcode-file-storage
-  host: ""  # MinIO host in format [address]:[port]/[address]
-  transportProtocol: "http"  # http/https - Java configuration wait for http/https
-  certSecretName: ""
-  certSecretKey: ""
+  url: ""  # Full S3 URL, e.g., "https://s3.example.com" or "http://minio.local:9000"
+  certificateAuthority:
+    private: false  # Set to true if using private CA, false for public certificates
+    secret:
+      name: ""  # Secret name containing CA certificate (required only when private: true)
+      key: "cacert"  # Key in the secret containing the CA certificate
+      mountPath: "/etc/x509/s3"  # Path where CA certificate will be mounted
 
 dnsPolicy: ""
+
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: bpms
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: business-process-administration-portal
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: excerpt-service-api
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: kong
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/name: user-process-management
+  localDevelopmentIngressFrom:
+    - podSelector:
+        matchLabels:
+          istio: ingressgateway
+  extraIngressFrom: []
 
 nodeSelector: {}
 
 podAnnotations: {}
 
-podSecurityContext: {}
+podSecurityContext:
+  fsGroup: 1000
+  runAsGroup: 1000
+  runAsUser: 1000
+  runAsNonRoot: true
 
 schedulerName: ""
 
@@ -125,6 +216,7 @@ hpa:
 ingress:
   enabled: true
   ingressClassName: ""
+  istioGatewayPort: 443
 
 istio:
   sidecar:
@@ -135,7 +227,7 @@ istio:
       replicas: 1
       requests: {}
 
-extraTrafficExcludeOutboundPorts: "9092,4317,9000,9093,8181"
+extraTrafficExcludeOutboundPorts: ""
 
 service:
   port: 8080
@@ -152,6 +244,9 @@ terminationGracePeriodSeconds: 30
 
 otelExporter:
   endpoint: "http://jaeger-collector.opentelemetry-operator:4318/v1/traces"
+
+jaegerTracing:
+  enabled: false
 
 opa:
   enabled: true
@@ -190,3 +285,10 @@ opa:
     policy.rego: |
       package envoy.authz
       default allow = false
+
+opaPolicyMetadata:
+  documentFields: []
+  requestMap: {}
+
+opaPolicyTokenMapping:
+  documentMetadata: {}

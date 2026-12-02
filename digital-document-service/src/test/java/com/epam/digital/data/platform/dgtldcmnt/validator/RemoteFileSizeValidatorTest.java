@@ -31,7 +31,8 @@ class RemoteFileSizeValidatorTest {
       new DigitalDocumentsConfigurationProperties(
           FractionalDataSize.parse("1MB"),
           FractionalDataSize.parse("1MB"),
-          new ContentConfigurationProperties("")));
+          new ContentConfigurationProperties(""),
+          10));
 
   @Test
   void shouldNotThrowException() {

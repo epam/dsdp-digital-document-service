@@ -8,9 +8,11 @@ metadata:
 data:
   application.yml: |-
     server.max-http-request-header-size: 32KB
-    
-    {{- if eq .Values.s3.transportProtocol "https" }}
+
     spring:
+      cloud:
+        openfeign: {{- toYaml .Values.config.spring.cloud.openfeign | nindent 10 }}
+    {{- if .Values.s3.certificateAuthority.private }}
       ssl:
         bundle:
           pem:
@@ -40,14 +42,27 @@ data:
 
     form-submission-validation.url: {{ .Values.config.fsv.url }}
     
-    bpms.url: {{ .Values.config.bpms.url }}
+    bpms:
+      url: {{ .Values.config.bpms.url }}
+      admin-issuer: {{ include "issuer.admin" . }}
+
+    trusted-system:
+      allowed-client: {{ .Values.trustedSystem.allowedClient }}      
+    
+    drdp:
+      enabled: {{ .Values.global.drdp.enabled }}
     
     management:
     {{- if eq .Values.global.deploymentMode "development" }}
       endpoints:
         web:
           exposure:
-            include: '*'
+            include: "*"
+      endpoint:
+        health:
+          show-details: always
+        loggers:
+          access: read-only
       tracing:
         sampling:
           probability: 1.0
@@ -55,31 +70,58 @@ data:
       endpoints:
         web:
           exposure:
-            include: 'health, prometheus, prometheus-text'
+            include: 'health, prometheus'
+      endpoint:
+        health:
+          show-details: when-authorized
+        loggers:
+          access: read-only
       tracing:
         sampling:
           probability: {{ .Values.config.tracing.samplingProbability }}
     {{- end }}
-      otlp:
+    {{- if .Values.jaegerTracing.enabled }}
+      opentelemetry:
+        enabled: true
         tracing:
-          endpoint: {{ .Values.otelExporter.endpoint }}
+          export:
+            otlp:
+              endpoint: {{ .Values.otelExporter.endpoint }}
+    {{- end }}
 
     platform:
-    {{- if eq .Values.global.deploymentMode "development" }}
       security:
         csrf:
-          enabled: false
-    {{- else }}
-      security:
-        csrf:
-          enabled: true
-    {{- end }}
+          enabled: {{ .Values.config.platform.security.csrf.enabled }}
 
     digital-documents:
       max-file-size: {{ .Values.config.digitalDocuments.maxFileSize }}
       max-total-file-size: {{ .Values.config.digitalDocuments.maxTotalFileSize }}
+      max-documents-per-search-request: {{ .Values.config.digitalDocuments.maxDocumentsPerSearchRequest }}
+      compression:
+        enabled: {{ .Values.config.digitalDocuments.compression.enabled }}
+      compression-params:
+        image-max-width: {{ .Values.config.digitalDocuments.compressionParams.imageMaxWidth }}
+        image-max-height: {{ .Values.config.digitalDocuments.compressionParams.imageMaxHeight }}
+        compression-quality: {{ .Values.config.digitalDocuments.compressionParams.compressionQuality }}
+        min-compressible-file-size: {{ .Values.config.digitalDocuments.compressionParams.minCompressibleFileSize }}
+    document-metadata:
+      scheduled:
+        enabled: true
+        clean-documents:
+          enabled: {{ .Values.config.digitalDocuments.scheduled.cleanDocuments.enabled }}
+          cron: {{ .Values.config.digitalDocuments.scheduled.cleanDocuments.cron }}
+          timezone: {{ .Values.config.digitalDocuments.scheduled.cleanDocuments.timezone }}
+          batch-size: {{ .Values.config.digitalDocuments.scheduled.cleanDocuments.batchSize }}
 
     data-platform:
+      datasource:
+        url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}${DB_URL_PROPERTIES:}
+        username: ${DB_USERNAME}
+        password: ${DB_PASSWORD}
+      connection-timeout: {{ (index .Values.config "data-platform").datasource.connectionTimeout }}
+      maximum-pool-size: {{ (index .Values.config "data-platform").datasource.maxPoolSize }}
+      
       kafka:
         enabled: true
         bootstrap: ${KAFKA_BOOTSTRAP_SERVERS}
@@ -101,3 +143,45 @@ data:
         topics:
           lowcode-file-storage-cleanup-topic: {{ .Values.clusterName }}-{{ .Release.Namespace }}-bpm-lowcode-file-storage-cleanup
 
+    audit:
+      kafka:
+        bootstrap: {{ .Values.kafka.bootstrapServers }}
+        topic: {{ .Values.clusterName }}-{{ .Release.Namespace }}-audit-events
+        schema-registry:
+          url: {{ .Values.config.audit.kafka.schemaRegistryUrl }}
+          ssl:
+            enabled: {{ .Values.kafka.ssl.enabled }}
+            keystore-certificate: ${SCHEMA_REGISTRY_KEYSTORE_CERTIFICATE}
+            keystore-key: ${SCHEMA_REGISTRY_KEYSTORE_KEY}
+            truststore-certificate: ${SCHEMA_REGISTRY_CLUSTER_TRUSTSTORE}
+        ssl:
+          enabled: {{ .Values.kafka.ssl.enabled }}
+          keystore-certificate: ${KAFKA_USER_KEYSTORE_CERTIFICATE}
+          keystore-key: ${KAFKA_USER_KEYSTORE_KEY}
+          truststore-certificate: ${KAFKA_CLUSTER_TRUSTSTORE}
+
+    opa:
+      enabled: {{ .Values.opa.enabled }}
+      url: http://localhost:{{ .Values.opa.port }}
+    
+    opaPolicyMetadata:
+      documentFields:
+      {{- range .Values.opaPolicyMetadata.documentFields }}
+          - {{ . }}
+      {{- end }}
+      requestMap:
+      {{- range $key, $value := .Values.opaPolicyMetadata.requestMap }}
+        {{ $key }}: {{ $value }}
+      {{- end }}
+
+    opaPolicyTokenMapping:
+      documentMetadata:
+      {{- range $key, $value := .Values.opaPolicyTokenMapping.documentMetadata }}
+        {{ $key }}: {{ $value }}
+      {{- end }}
+
+    springdoc:
+      api-docs:
+        enabled: {{ eq .Values.global.deploymentMode "development" }}
+      swagger-ui:
+        enabled: {{ eq .Values.global.deploymentMode "development" }}

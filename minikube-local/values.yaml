@@ -37,9 +37,6 @@ kafka:
   ssl:
     enabled: false
 
-kafkachecker:
-  enabled: false
-
 keycloak:
   url: "http://keycloak.user-management:8080"
   realms:
@@ -48,10 +45,13 @@ keycloak:
 
 s3:
   bucketNameOverride: lowcode-file-storage
-  host: "https://minio:9000"
-  transportProtocol: "https"
-  certSecretName: "minio-tls-secret"
-  certSecretKey: "public.crt"
+  url: "https://minio:9000"
+  certificateAuthority:
+    private: true
+    secret:
+      name: "minio-tls-secret"
+      key: "public.crt"
+      mountPath: "/etc/x509/s3"
 
 fileStorageBucket:
   name: lowcode-file-storage
@@ -80,3 +80,6 @@ terminationGracePeriodSeconds: 30
 
 otelExporter:
   endpoint: "http://jaeger-collector.opentelemetry-operator:4318/v1/traces"
+
+jaegerTracing:
+  enabled: false

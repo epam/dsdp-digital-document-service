@@ -3,6 +3,10 @@ platform:
     enabled: false
 
 data-platform:
+  datasource:
+    url: jdbc:postgresql://postgres:5432/digital_document
+    username: postgres
+    password: postgres
   kafka:
     bootstrap: kafka:9092
     ssl:
@@ -12,7 +16,7 @@ data-platform:
         enabled: false
 
 ceph:
-  http-endpoint: minio:9000
+  http-endpoint: http://minio:9000
   access-key: minioadmin
   secret-key: minioadmin
   bucket: data
@@ -24,7 +28,55 @@ s3:
     options:
       pathStyleAccess: true
 
+document-metadata:
+  scheduled:
+    enabled: true
+    clean-documents:
+      cron: "0 */2 * * * *"
+      timezone: UTC
+      batch-size: 10
+
 bpms:
   url: http://business-process-management-mock:8080
+  admin-issuer: http://keycloak:8080/realms/admin
 form-submission-validation:
   url: http://form-submission-validation-mock:8080
+
+drdp:
+  enabled: false
+
+opa:
+  url: http://opa:8181
+  path: /v1/data/envoy/authz/allow
+
+opaPolicyMetadata:
+  documentFields:
+    - doc_owner_id
+    - doc_owner_id2
+    - shared_with_system
+  requestMap:
+    request_user_id: "/request_user_id"
+    request_user_id2: "/request_user_id2n"
+    request_subject: "/request_subject"
+
+opaPolicyTokenMapping:
+  documentMetadata:
+    doc_owner_id: "/user/id"
+    doc_owner_id2: "/user/id2"
+
+audit:
+  kafka:
+    bootstrap: kafka:9092
+    topic: audit-events
+    schema-registry:
+      url: http://kafka:8081
+      ssl:
+        enabled: false
+    ssl:
+      enabled: false
+
+trusted-system:
+  allowed-client: "external-task-user"
+
+logging:
+  config: classpath:log4j2-local-console.xml

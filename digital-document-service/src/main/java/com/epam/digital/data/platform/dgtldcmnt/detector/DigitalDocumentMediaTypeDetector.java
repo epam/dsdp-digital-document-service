@@ -17,18 +17,17 @@
 package com.epam.digital.data.platform.dgtldcmnt.detector;
 
 import com.epam.digital.data.platform.dgtldcmnt.constant.DocumentConstants;
-
-import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.io.FilenameUtils;
+import org.apache.commons.io.input.CloseShieldInputStream;
 import org.apache.tika.detect.Detector;
+import org.apache.tika.io.TikaInputStream;
 import org.apache.tika.metadata.Metadata;
 import org.apache.tika.metadata.TikaCoreProperties;
 import org.apache.tika.mime.MediaType;
+import org.apache.tika.parser.ParseContext;
 
 /**
  * Implementation of media type {@link Detector} that detects original file content type even if
@@ -45,8 +44,8 @@ public class DigitalDocumentMediaTypeDetector implements Detector {
   private final Detector defaultDetector;
 
   @Override
-  public MediaType detect(InputStream input, Metadata metadata) throws IOException {
-    var mediaType = defaultDetector.detect(input, metadata);
+  public MediaType detect(TikaInputStream input, Metadata metadata, ParseContext context) throws IOException {
+    var mediaType = defaultDetector.detect(input, metadata, context);
     log.trace("Detected media type - '{}'", mediaType);
 
     if (mediaType.equals(MediaType.parse(DocumentConstants.SIGNATURE_TYPE))) {
@@ -68,11 +67,14 @@ public class DigitalDocumentMediaTypeDetector implements Detector {
       input.mark(MIME_TYPE_DETECTOR_BYTES_LENGTH);
 
       // file is signed so skip first 65 bytes and detect again
-      try (BufferedInputStream bufferedInput = new BufferedInputStream(input)) {
+      try {
         input.readNBytes(SIGNATURE_BYTES_LENGTH);
-        var newMediaType = defaultDetector.detect(bufferedInput, metadata);
-        log.trace("Detected media type for signed file - '{}'", newMediaType);
-        return newMediaType;
+        try (var signedContent = TikaInputStream.get(CloseShieldInputStream.wrap(input))) {
+          signedContent.enableRewind();
+          var newMediaType = defaultDetector.detect(signedContent, metadata, context);
+          log.trace("Detected media type for signed file - '{}'", newMediaType);
+          return newMediaType;
+        }
       } finally {
         input.reset();
       }

@@ -38,21 +38,8 @@ public class TestS3ObjectCephService implements CephService {
   private final Map<String, StorageObject> storage = new HashMap<>();
 
   @Override
-  @SneakyThrows
-  public CephObjectMetadata put(String cephBucketName, String key, String contentType,
-                                Map<String, String> userMetadata, InputStream fileInputStream) {
-    byte[] fileContent = IOUtils.toByteArray(fileInputStream);
-    StorageObjectMetadata objectMetadata = StorageObjectMetadata.builder()
-        .contentType(contentType)
-        .contentLength(fileContent.length)
-        .userMetadata(userMetadata)
-        .build();
-    StorageObject storageObject = StorageObject.builder()
-        .objectContent(fileContent)
-        .objectMetadata(objectMetadata)
-        .build();
-    storage.put(key, storageObject);
-    return toCephObjectMetadata(storageObject.getObjectMetadata());
+  public CephObjectMetadata put(String cephBucketName, String key, String contentType, Map<String, String> userMetadata, byte[] bytes) {
+    throw new UnsupportedOperationException("Not used in tests");
   }
 
   @SneakyThrows

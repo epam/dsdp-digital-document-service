@@ -1,0 +1,23 @@
+{{- if .Values.certificate.postgres.enabled }}
+{{- $suffix := printf "-postgres.%s.%s" .Release.Namespace .Values.clusterName }}
+{{- $releaseNameMaxLength := int (sub 64 (len $suffix)) }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ printf "%s-postgres" (include "digital-document-service.name" . | trunc 53 | trimSuffix "-") }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "digital-document-service.labels" . | nindent 4 }}
+spec:
+  secretName: {{ include "digital-document-service.certificate.postgresSecretName" . }}
+  privateKey:
+    encoding: PKCS8
+  additionalOutputFormats:
+    - type: DER
+  commonName: {{ printf "%s%s" (trimAll "-" (trunc $releaseNameMaxLength .Release.Name)) $suffix }}
+  usages:
+    - client auth
+  issuerRef:
+    name: {{ .Values.certificate.issuerName }}
+    kind: ClusterIssuer
+{{- end }}

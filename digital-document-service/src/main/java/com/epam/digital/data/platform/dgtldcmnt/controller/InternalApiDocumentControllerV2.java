@@ -19,6 +19,7 @@ package com.epam.digital.data.platform.dgtldcmnt.controller;
 import com.epam.digital.data.platform.dgtldcmnt.dto.InternalApiDocumentMetadataDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocumentFromUserFormDto;
 import com.epam.digital.data.platform.dgtldcmnt.facade.DocumentFacade;
+import com.epam.digital.data.platform.dgtldcmnt.service.ProcessInstanceAccessService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -31,21 +32,27 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import static com.epam.digital.data.platform.dgtldcmnt.controller.DigitalDocumentControllerV1.HEADER_X_ACCESS_TOKEN;
+
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/internal-api/v2/documents")
 @Tag(description = "Digital document service internal Rest API", name = "digital-document-service-internal-api-v2")
+@ConditionalOnProperty(prefix = "drdp", name = "enabled", havingValue = "true")
 public class InternalApiDocumentControllerV2 {
 
   private final DocumentFacade documentFacade;
+  private final ProcessInstanceAccessService processInstanceAccessService;
 
   @PostMapping("/{rootProcessInstanceId}")
   @Operation(summary = "Upload MultiPart document",
@@ -106,13 +113,21 @@ public class InternalApiDocumentControllerV2 {
   public InternalApiDocumentMetadataDto upload(
       @PathVariable("rootProcessInstanceId") String rootProcessInstanceId,
       @RequestParam("file") MultipartFile file,
-      @RequestParam(required = false, value = "filename") String filename) throws IOException {
+      @RequestParam(required = false, value = "filename") String filename,
+      @RequestParam(required = false, name = "imageMaxWidth") Integer imageMaxWidth,
+      @RequestParam(required = false, name = "imageMaxHeight") Integer imageMaxHeight,
+      @RequestParam(required = false, name = "compressionQuality") Integer compressionQuality,
+      @RequestHeader(value = HEADER_X_ACCESS_TOKEN) String token) throws IOException {
+    processInstanceAccessService.checkAccess(rootProcessInstanceId, token);
     var documentDto = UploadDocumentFromUserFormDto.builder()
         .contentType(file.getContentType())
         .size(file.getSize())
         .filename(Objects.isNull(filename) ? file.getOriginalFilename() : filename)
         .fileInputStream(new BufferedInputStream(file.getInputStream()))
         .rootProcessInstanceId(rootProcessInstanceId)
+        .imageMaxWidth(imageMaxWidth)
+        .imageMaxHeight(imageMaxHeight)
+        .compressionQuality(compressionQuality)
         .build();
     return documentFacade.put(documentDto);
   }

@@ -83,16 +83,16 @@ public class ValidationService {
   }
 
   private BigDecimal getTotalFileSize(UploadDocumentFromUserFormDto uploadDto) {
-    log.info("File ids list size is {}", uploadDto.getFileIds().size());
+    log.debug("File ids list size is {}", uploadDto.getFileIds().size());
     if (uploadDto.getFileIds().isEmpty()) {
       return BigDecimal.ZERO;
     }
     var metadata = formDataFileStorageService.getMetadata(uploadDto.getRootProcessInstanceId(), uploadDto.getFileIds());
-    log.info("Metadata list size is {}", metadata.size());
+    log.debug("Metadata list size is {}", metadata.size());
     var size = metadata.stream()
         .map(md -> BigDecimal.valueOf(md.getContentLength()))
         .reduce(BigDecimal.ZERO, BigDecimal::add);
-    log.info("Total size is {}", size);
+    log.debug("Total size is {}", size);
     return size;
   }
 }

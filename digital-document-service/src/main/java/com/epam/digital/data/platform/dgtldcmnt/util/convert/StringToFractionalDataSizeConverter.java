@@ -17,9 +17,9 @@
 package com.epam.digital.data.platform.dgtldcmnt.util.convert;
 
 import com.epam.digital.data.platform.dgtldcmnt.util.unit.FractionalDataSize;
+import org.jspecify.annotations.NonNull;
 import org.springframework.boot.context.properties.ConfigurationPropertiesBinding;
 import org.springframework.core.convert.converter.Converter;
-import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 
 @Component

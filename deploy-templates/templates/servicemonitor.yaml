@@ -13,6 +13,16 @@ spec:
       path: {{ .Values.serviceMonitor.scrapePath }}
       scheme: http
       targetPort: {{ .Values.service.port }}
+      {{- if .Values.istio.sidecar.enabled }}
+      relabelings:
+        - sourceLabels:
+            - __meta_kubernetes_service_name
+            - __meta_kubernetes_namespace
+            - __address__
+          regex: '([^;]+);([^;]+);[^:]+:(\d+)'
+          replacement: '${1}.${2}.svc:${3}'
+          targetLabel: __address__
+      {{- end }}
   jobLabel: {{ include "digital-document-service.name" . }}
   namespaceSelector:
     matchNames:

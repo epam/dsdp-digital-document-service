@@ -17,12 +17,17 @@
 package com.epam.digital.data.platform.dgtldcmnt;
 
 import com.epam.digital.data.platform.dgtldcmnt.config.DigitalDocumentsConfigurationProperties;
+import com.epam.digital.data.platform.integration.formprovider.client.FormValidationClient;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.cloud.openfeign.EnableFeignClients;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
-@SpringBootApplication
+@SpringBootApplication(scanBasePackages = "com.epam.digital.data.platform")
 @EnableConfigurationProperties(DigitalDocumentsConfigurationProperties.class)
+@EnableFeignClients(clients = FormValidationClient.class)
+@EnableScheduling
 public class DigitalDocumentServiceApplication {
 
   public static void main(String[] args) {

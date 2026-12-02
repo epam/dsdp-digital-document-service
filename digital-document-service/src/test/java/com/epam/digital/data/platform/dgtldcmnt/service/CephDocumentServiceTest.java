@@ -28,6 +28,9 @@ import com.epam.digital.data.platform.dgtldcmnt.dto.GetDocumentDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.GetTaskDocumentsMetadataDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocumentFromUserFormDto;
 import com.epam.digital.data.platform.dgtldcmnt.mapper.DocumentMetadataDtoMapper;
+import com.epam.digital.data.platform.dgtldcmnt.service.FileCompressionService;
+import com.epam.digital.data.platform.starter.security.dto.JwtClaimsDto;
+import com.epam.digital.data.platform.starter.security.jwt.TokenParser;
 import com.epam.digital.data.platform.storage.file.dto.FileDataDto;
 import com.epam.digital.data.platform.storage.file.dto.FileMetadataDto;
 import com.epam.digital.data.platform.storage.file.exception.FileNotFoundException;
@@ -37,6 +40,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.List;
 import java.util.Set;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -54,6 +58,10 @@ class CephDocumentServiceTest {
   private FormDataFileStorageService fromDataFileStorageService;
   @Spy
   private DocumentMetadataDtoMapper mapper = Mappers.getMapper(DocumentMetadataDtoMapper.class);
+  @Mock
+  private OpaService opaService;
+  @Mock
+  private TokenParser tokenParser;
 
   private DocumentService service;
 
@@ -69,7 +77,7 @@ class CephDocumentServiceTest {
 
   @BeforeEach
   public void init() {
-    service = new CephDocumentService(fromDataFileStorageService, mapper);
+    service = new CephDocumentService(fromDataFileStorageService, mapper, new FileCompressionService(List.of(), true));
   }
 
   @Test

@@ -17,21 +17,23 @@
 package com.epam.digital.data.platform.dgtldcmnt;
 
 import com.epam.digital.data.platform.dgtldcmnt.controller.DocumentController;
+import com.epam.digital.data.platform.dgtldcmnt.service.ProcessInstanceAccessService;
 import com.epam.digital.data.platform.starter.security.jwt.JwtAuthenticationFilter;
 import com.epam.digital.data.platform.starter.security.jwt.TokenParser;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.type.TypeReference;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import lombok.SneakyThrows;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -42,8 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, classes = DigitalDocumentServiceApplication.class)
-@EmbeddedKafka(partitions = 1, brokerProperties = {"listeners=PLAINTEXT://localhost:9092",
-    "port=9092"}, bootstrapServersProperty = "data-platform.kafka.bootstrap")
+@EmbeddedKafka(partitions = 1, bootstrapServersProperty = "data-platform.kafka.bootstrap")
 public abstract class BaseIT {
 
   protected final String host = "test.com";
@@ -57,16 +58,20 @@ public abstract class BaseIT {
   @Autowired
   protected MockMvc mockMvc;
   @Autowired
-  protected ObjectMapper objectMapper;
+  protected JsonMapper jsonMapper;
   @Autowired
   protected String accessToken;
   @Autowired
+  protected String accessWrongToken;
+  @Autowired
   protected TokenParser tokenParser;
+  @MockitoBean
+  protected ProcessInstanceAccessService processInstanceAccessService;
 
   @SneakyThrows
   protected <T> T performPost(String url, Object body, TypeReference<T> valueTypeRef) {
     var request = post(url)
-        .content(objectMapper.writeValueAsString(body))
+        .content(jsonMapper.writeValueAsString(body))
         .contentType(MediaType.APPLICATION_JSON_VALUE)
         .accept(MediaType.APPLICATION_JSON_VALUE);
     return getPayloadFromJSON(performAndConvertToString(request), valueTypeRef);
@@ -85,11 +90,11 @@ public abstract class BaseIT {
 
   @SneakyThrows
   protected <T> T getPayloadFromJSON(String resultAsString, Class<T> type) {
-    return objectMapper.convertValue(objectMapper.readValue(resultAsString, Map.class), type);
+    return jsonMapper.convertValue(jsonMapper.readValue(resultAsString, Map.class), type);
   }
 
   @SneakyThrows
   protected <T> T getPayloadFromJSON(String resultAsString, TypeReference<T> valueTypeRef) {
-    return objectMapper.readValue(resultAsString, valueTypeRef);
+    return jsonMapper.readValue(resultAsString, valueTypeRef);
   }
 }

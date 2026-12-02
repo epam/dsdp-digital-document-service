@@ -27,7 +27,6 @@ public class OpenApiConfig {
   @Bean
   public OpenAPI openAPI() {
     return new OpenAPI()
-        .openapi("3.0.3")
         .info(new Info().title("Digital document service API")
             .description("This document describes REST API of 'Digital document service'")
             .version("1.0"));

@@ -17,8 +17,10 @@
 package com.epam.digital.data.platform.dgtldcmnt.validator;
 
 import com.epam.digital.data.platform.dgtldcmnt.constant.DocumentConstants;
+import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocument;
 import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocumentDto;
 import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import jakarta.validation.ConstraintValidatorContext;
 import jakarta.validation.ConstraintValidatorContext.ConstraintViolationBuilder;
@@ -34,10 +36,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.Mockito;
-import org.springframework.test.context.junit.jupiter.SpringExtension;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.web.server.UnsupportedMediaTypeStatusException;
 
-@ExtendWith(SpringExtension.class)
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 class AllowedUploadedDocumentValidatorTest {
 
   @Mock
@@ -59,6 +64,47 @@ class AllowedUploadedDocumentValidatorTest {
     Mockito.doReturn(context).when(customizableContext).addConstraintViolation();
   }
 
+  @Test
+  void validate_shouldPreserveContentAndLength_whenDetectionConsumesLargeFile() throws Exception {
+    var bytes = new byte[30 * 1024 * 1024];
+    new java.util.Random(4680).nextBytes(bytes);
+    try (var stream = new BufferedInputStream(new ByteArrayInputStream(bytes))) {
+      var document = UploadDocumentDto.builder().filename("signed.adoc")
+          .contentType("application/octet-stream").size(bytes.length)
+          .fileInputStream(stream).build();
+      Mockito.when(tika.detect(Mockito.any(java.io.InputStream.class), Mockito.eq("signed.adoc"))).thenAnswer(invocation -> {
+        java.io.InputStream detectionInput = invocation.getArgument(0);
+        detectionInput.mark(8);
+        detectionInput.transferTo(java.io.OutputStream.nullOutputStream());
+        return "application/vnd.bdoc-1.0";
+      });
+
+      Assertions.assertThat(new AllowedUploadedDocumentValidator(tika, true, true)
+          .isValid(document, context)).isTrue();
+      Assertions.assertThat(document.getSize()).isEqualTo(bytes.length);
+      Assertions.assertThat(stream.readAllBytes()).isEqualTo(bytes);
+    }
+  }
+
+  @Test
+  void validate_shouldRestoreStream_whenDetectionFails() throws Exception {
+    var bytes = new byte[] {1, 2, 3, 4};
+    try (var stream = new BufferedInputStream(new ByteArrayInputStream(bytes))) {
+      var document = UploadDocumentDto.builder().filename("signed.adoc")
+          .contentType("application/octet-stream").fileInputStream(stream).build();
+      Mockito.when(tika.detect(Mockito.any(java.io.InputStream.class), Mockito.eq("signed.adoc"))).thenAnswer(invocation -> {
+        java.io.InputStream detectionInput = invocation.getArgument(0);
+        detectionInput.mark(1);
+        detectionInput.readAllBytes();
+        throw new IOException("detection failed");
+      });
+
+      Assertions.assertThat(new AllowedUploadedDocumentValidator(tika, true, true)
+          .isValid(document, context)).isFalse();
+      Assertions.assertThat(stream.readAllBytes()).isEqualTo(bytes);
+    }
+  }
+
   @ParameterizedTest(name = "{0} equals to {2} and {1} corresponds to {2}")
   @DisplayName("should return true if input contentType equals to detected contentType and file extension corresponds to input contentType")
   @CsvSource({
@@ -71,7 +117,13 @@ class AllowedUploadedDocumentValidatorTest {
       "application/pkcs7-signature,file.docx.p7s,application/pkcs7-signature",
       "application/pkcs7-signature,file.docx.p7s,application/octet-stream",
       "application/octet-stream,file.pdf.asics,application/octet-stream",
-      "application/vnd.etsi.asic-s+zip,file.pdf.asics,application/octet-stream"
+      "application/vnd.etsi.asic-s+zip,file.pdf.asics,application/octet-stream",
+      "application/vnd.bdoc-1.0,file.document.edoc,application/octet-stream",
+      "application/x-tika-ooxml,file.document.edoc,application/octet-stream",
+      "application/pdf,file.pdf,application/octet-stream",
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document,file.docx,application/octet-stream",
+      "image/png,file.png,application/octet-stream",
+      "image/jpeg,file.jpg,application/octet-stream"
   })
   @SneakyThrows
   void validate_success(String detectedContentType, String filename, String inputContentType) {
@@ -80,12 +132,12 @@ class AllowedUploadedDocumentValidatorTest {
         .filename(filename)
         .contentType(inputContentType)
         .build();
-    Mockito.doReturn(detectedContentType).when(tika).detect(inputStream, filename);
+    Mockito.doReturn(detectedContentType).when(tika).detect(Mockito.any(java.io.InputStream.class), Mockito.eq(filename));
 
     final var validator = new AllowedUploadedDocumentValidator(tika, true, true);
 
     Assertions.assertThat(validator.isValid(uploadDocumentDto, context)).isTrue();
-    Mockito.verify(tika).detect(inputStream, filename);
+    Mockito.verify(tika).detect(Mockito.any(java.io.InputStream.class), Mockito.eq(filename));
   }
 
   @ParameterizedTest(name = "{1} is not supported")
@@ -133,12 +185,12 @@ class AllowedUploadedDocumentValidatorTest {
         .build();
 
     Mockito.doReturn(DocumentConstants.SIGNATURE_TYPE).when(tika)
-        .detect(inputStream, filename);
+        .detect(Mockito.any(java.io.InputStream.class), Mockito.eq(filename));
 
     final var validator = new AllowedUploadedDocumentValidator(tika, true, false);
 
     Assertions.assertThat(validator.isValid(uploadDocumentDto, context)).isTrue();
-    Mockito.verify(tika).detect(inputStream, filename);
+    Mockito.verify(tika).detect(Mockito.any(java.io.InputStream.class), Mockito.eq(filename));
   }
 
   @ParameterizedTest(name = "{0} has no extensions")
@@ -218,13 +270,13 @@ class AllowedUploadedDocumentValidatorTest {
         .contentType(inputContentType)
         .build();
 
-    Mockito.doReturn(detectedContentType).when(tika).detect(inputStream, filename);
+    Mockito.doReturn(detectedContentType).when(tika).detect(Mockito.any(java.io.InputStream.class), Mockito.eq(filename));
 
     final var validator = new AllowedUploadedDocumentValidator(tika, true, true);
 
     Assertions.assertThat(validator.isValid(uploadDocumentDto, context)).isFalse();
 
-    Mockito.verify(tika).detect(inputStream, filename);
+    Mockito.verify(tika).detect(Mockito.any(java.io.InputStream.class), Mockito.eq(filename));
     Mockito.verify(context).buildConstraintViolationWithTemplate(
         "file.validation.exception.unmatched-type");
     Mockito.verify(builder).addPropertyNode("fileInputStream");
@@ -250,13 +302,13 @@ class AllowedUploadedDocumentValidatorTest {
         .contentType(inputContentType)
         .build();
 
-    Mockito.doReturn(detectedContentType).when(tika).detect(inputStream, filename);
+    Mockito.doReturn(detectedContentType).when(tika).detect(Mockito.any(java.io.InputStream.class), Mockito.eq(filename));
 
     final var validator = new AllowedUploadedDocumentValidator(tika, true, false);
 
     Assertions.assertThat(validator.isValid(uploadDocumentDto, context)).isFalse();
 
-    Mockito.verify(tika).detect(inputStream, filename);
+    Mockito.verify(tika).detect(Mockito.any(java.io.InputStream.class), Mockito.eq(filename));
     Mockito.verify(context).buildConstraintViolationWithTemplate(
         "file.validation.exception.unmatched-type");
     Mockito.verify(builder).addPropertyNode("fileInputStream");
@@ -282,7 +334,7 @@ class AllowedUploadedDocumentValidatorTest {
         .contentType(inputContentType)
         .build();
 
-    Mockito.doReturn(detectedContentType).when(tika).detect(inputStream, filename);
+    Mockito.doReturn(detectedContentType).when(tika).detect(Mockito.any(java.io.InputStream.class), Mockito.eq(filename));
 
     final var validator = new AllowedUploadedDocumentValidator(tika, false, true);
 
@@ -290,6 +342,95 @@ class AllowedUploadedDocumentValidatorTest {
 
     Mockito.verifyNoInteractions(tika);
     Mockito.verifyNoInteractions(context);
+  }
+
+  @Test
+  @DisplayName("should return true for non-UploadDocumentDto when validation disabled")
+  void validate_compressionParams_notUploadDocumentDto() {
+    var uploadDocument = Mockito.mock(UploadDocument.class);
+    var validator = new AllowedUploadedDocumentValidator(tika, false, false);
+    Assertions.assertThat(validator.isValid(uploadDocument, context)).isTrue();
+    Mockito.verifyNoInteractions(tika, context);
+  }
+
+  @Test
+  @DisplayName("should return true when compression params are null (not provided)")
+  void validate_compressionParams_allNull() {
+    var dto = UploadDocumentDto.builder()
+        .fileInputStream(inputStream).filename("file.pdf").contentType("application/pdf").build();
+    var validator = new AllowedUploadedDocumentValidator(tika, false, false);
+    Assertions.assertThat(validator.isValid(dto, context)).isTrue();
+    Mockito.verifyNoInteractions(tika, context);
+  }
+
+  @Test
+  @DisplayName("should return false when imageMaxWidth is negative")
+  void validate_compressionParams_negativeImageMaxWidth() {
+    var dto = UploadDocumentDto.builder()
+        .fileInputStream(inputStream).filename("file.pdf").contentType("application/pdf")
+        .imageMaxWidth(-1).build();
+    var validator = new AllowedUploadedDocumentValidator(tika, false, false);
+    Assertions.assertThat(validator.isValid(dto, context)).isFalse();
+    Mockito.verify(context).buildConstraintViolationWithTemplate("Image max width should be greater than 0");
+    Mockito.verify(builder).addPropertyNode("imageMaxWidth");
+  }
+
+  @Test
+  @DisplayName("should return false when imageMaxHeight is negative")
+  void validate_compressionParams_negativeImageMaxHeight() {
+    var dto = UploadDocumentDto.builder()
+        .fileInputStream(inputStream).filename("file.pdf").contentType("application/pdf")
+        .imageMaxHeight(-1).build();
+    var validator = new AllowedUploadedDocumentValidator(tika, false, false);
+    Assertions.assertThat(validator.isValid(dto, context)).isFalse();
+    Mockito.verify(context).buildConstraintViolationWithTemplate("Image max height should be greater than 0");
+    Mockito.verify(builder).addPropertyNode("imageMaxHeight");
+  }
+
+  @Test
+  @DisplayName("should return false when compressionQuality is zero")
+  void validate_compressionParams_zeroCompressionQuality() {
+    var dto = UploadDocumentDto.builder()
+        .fileInputStream(inputStream).filename("file.pdf").contentType("application/pdf")
+        .compressionQuality(0).build();
+    var validator = new AllowedUploadedDocumentValidator(tika, false, false);
+    Assertions.assertThat(validator.isValid(dto, context)).isFalse();
+    Mockito.verify(context).buildConstraintViolationWithTemplate("Compression quality should be between 0 and 100");
+    Mockito.verify(builder).addPropertyNode("compressionQuality");
+  }
+
+  @Test
+  @DisplayName("should return false when compressionQuality exceeds 100")
+  void validate_compressionParams_qualityAbove100() {
+    var dto = UploadDocumentDto.builder()
+        .fileInputStream(inputStream).filename("file.pdf").contentType("application/pdf")
+        .compressionQuality(101).build();
+    var validator = new AllowedUploadedDocumentValidator(tika, false, false);
+    Assertions.assertThat(validator.isValid(dto, context)).isFalse();
+    Mockito.verify(context).buildConstraintViolationWithTemplate("Compression quality should be between 0 and 100");
+  }
+
+  @Test
+  @DisplayName("should return false for invalid compression params even when media type validation is disabled")
+  void validate_compressionParams_invalidEvenWhenValidationDisabled() {
+    var dto = UploadDocumentDto.builder()
+        .fileInputStream(inputStream).filename("file.pdf").contentType("application/pdf")
+        .imageMaxWidth(-5).build();
+    var validator = new AllowedUploadedDocumentValidator(tika, false, false);
+    Assertions.assertThat(validator.isValid(dto, context)).isFalse();
+    Mockito.verifyNoInteractions(tika);
+  }
+
+  @Test
+  @DisplayName("should return false for invalid compression params even when media type matches")
+  @SneakyThrows
+  void validate_compressionParams_invalidOverridesValidMediaType() {
+    var dto = UploadDocumentDto.builder()
+        .fileInputStream(inputStream).filename("file.pdf").contentType("application/pdf")
+        .imageMaxHeight(-1).build();
+    Mockito.doReturn("application/pdf").when(tika).detect(Mockito.any(java.io.InputStream.class), Mockito.eq("file.pdf"));
+    var validator = new AllowedUploadedDocumentValidator(tika, true, false);
+    Assertions.assertThat(validator.isValid(dto, context)).isFalse();
   }
 
   @Test
@@ -302,13 +443,13 @@ class AllowedUploadedDocumentValidatorTest {
         .contentType("application/pdf")
         .build();
 
-    Mockito.doThrow(IOException.class).when(tika).detect(inputStream, "file.pdf");
+    Mockito.doThrow(IOException.class).when(tika).detect(Mockito.any(java.io.InputStream.class), Mockito.eq("file.pdf"));
 
     final var validator = new AllowedUploadedDocumentValidator(tika, true, false);
 
     Assertions.assertThat(validator.isValid(uploadDocumentDto, context)).isFalse();
 
-    Mockito.verify(tika).detect(inputStream, "file.pdf");
+    Mockito.verify(tika).detect(Mockito.any(java.io.InputStream.class), Mockito.eq("file.pdf"));
     Mockito.verify(context).buildConstraintViolationWithTemplate(
         "Couldn't read the file to detect file content type");
     Mockito.verify(builder).addPropertyNode("fileInputStream");

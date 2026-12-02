@@ -28,6 +28,7 @@ public class DigitalDocumentsConfigurationProperties {
   private final FractionalDataSize maxFileSize;
   private final FractionalDataSize maxTotalFileSize;
   private final ContentConfigurationProperties content;
+  private final int maxDocumentsPerSearchRequest;
 
   @RequiredArgsConstructor
   @Getter

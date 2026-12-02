@@ -20,3 +20,10 @@ spec:
         - name: X-Access-Token
       issuer: {{ include "issuer.admin" . }}
       jwksUri: {{ include "jwksUri.admin" . }}
+    {{- if .Values.global.drdp.enabled }}
+    - forwardOriginalToken: true
+      fromHeaders:
+        - name: X-Access-Token
+      issuer: {{ include "issuer.officer-portal" . }}
+      jwksUri: {{ include "jwksUri.officer-portal" . }}
+    {{- end }}

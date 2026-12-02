@@ -1,3 +1,9 @@
+{{- define "digital-document-service.certificate.kafkaSecretName" -}}
+{{- printf "%s-client-tls-kafka" (include "digital-document-service.name" .) | trunc 63 | trimSuffix "-" -}}
+{{- end }}
+{{- define "digital-document-service.certificate.postgresSecretName" -}}
+{{- printf "%s-client-tls-postgres" (include "digital-document-service.name" .) | trunc 63 | trimSuffix "-" -}}
+{{- end }}
 {{- define "digital-document-service.name" }}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" }}
 {{- end }}
@@ -40,6 +46,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s-%s" (include "keycloak.urlPrefix" .) .Values.keycloak.realms.admin }}
 {{- end }}
 
+{{- define "issuer.officer-portal" -}}
+{{- printf "%s-%s" (include "keycloak.urlPrefix" .) .Values.keycloak.realms.officerPortal -}}
+{{- end }}
+
 {{- define "jwksUri.mygov-biz" }}
 {{- printf "%s-%s%s" (include "keycloak.urlPrefix" .) (index .Values "keycloak" "realms" "mygov-biz") .Values.keycloak.certificatesEndpoint }}
 {{- end }}
@@ -48,11 +58,12 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s-%s%s" (include "keycloak.urlPrefix" .) .Values.keycloak.realms.admin .Values.keycloak.certificatesEndpoint }}
 {{- end }}
 
+{{- define "jwksUri.officer-portal" -}}
+{{- printf "%s-%s%s" (include "keycloak.urlPrefix" .) .Values.keycloak.realms.officerPortal .Values.keycloak.certificatesEndpoint -}}
+{{- end }}
+
 {{- define "traffic.excludeOutboundPorts" }}
 {{- $ports := list }}
-{{- if .Values.s3.port }}
-{{- $ports = append $ports .Values.s3.port }}
-{{- end }}
 {{- if .Values.extraTrafficExcludeOutboundPorts }}
 {{- $ports = append $ports .Values.extraTrafficExcludeOutboundPorts }}
 {{- end }}
@@ -76,6 +87,19 @@ sidecar.istio.io/proxyMemory: {{ .Values.istio.sidecar.resources.requests.memory
 {{- end }}
 {{- end }}
 
+{{- define "opa.logLevel" }}
+{{- $level := .Values.logLevel | default "info" | lower }}
+{{- if eq $level "trace" }}
+debug
+{{- else if or (eq $level "warn") (eq $level "warning") }}
+error
+{{- else if has $level (list "debug" "info" "error") }}
+{{ $level }}
+{{- else }}
+{{ fail (printf "invalid logLevel for OPA: %q. Allowed values are: debug, info, error (trace→debug, warn→error)" $level) }}
+{{- end }}
+{{- end }}
+
 {{- define "s3.bucketName" }}
 {{- if .Values.s3.bucketNameOverride }}
 {{- .Values.s3.bucketNameOverride }}
@@ -83,3 +107,13 @@ sidecar.istio.io/proxyMemory: {{ .Values.istio.sidecar.resources.requests.memory
 {{- printf "%s-%s-%s" .Values.clusterName .Release.Namespace .Values.s3.bucketName }}
 {{- end }}
 {{- end }}
+
+{{- define "database.name" -}}
+{{- if .Values.postgres.databaseOverwrite -}}
+{{- .Values.postgres.databaseOverwrite -}}
+{{- else -}}
+{{- $clusterName := .Values.clusterName | replace "-" "_" -}}
+{{- $releaseNameSpace := .Release.Namespace | replace "-" "_" -}}
+{{- printf "%s_%s_%s" $clusterName $releaseNameSpace .Values.postgres.database -}}
+{{- end -}}
+{{- end -}}

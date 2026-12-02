@@ -1,9 +1,13 @@
 bpms:
   url: http://localhost:8090
+  admin-issuer: http://localhost:8090/realms/admin
 form-submission-validation:
   url: http://localhost:8088
 remote-file-repository:
   url: http://localhost:8091
+opa:
+  enabled: true
+  url: http://localhost:8181
 
 ceph:
   http-endpoint: localhost:1000
@@ -14,16 +18,29 @@ ceph:
 digital-documents:
   max-file-size: 0.2MB
   max-total-file-size: 3.3MB
+  max-documents-per-search-request: 10
+
+document-metadata:
+  scheduled:
+    clean-documents:
+      cron: "-"
+      timezone: UTC
+      batch-size: 5
 
 data-platform:
+  datasource:
+    url: jdbc:h2:mem:testdb;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: 
   kafka:
     bootstrap: ${spring.embedded.kafka.brokers}
     producer:
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
       enabled: true
       custom-config:
         "[spring.serializer.key.delegate.class]": org.apache.kafka.common.serialization.StringSerializer
-        "[spring.serializer.value.delegate.class]": org.springframework.kafka.support.serializer.JsonSerializer
+        "[spring.serializer.value.delegate.class]": org.springframework.kafka.support.serializer.JacksonJsonSerializer
         "[enable.idempotence]": true
     topic-properties:
       creation:
@@ -35,3 +52,34 @@ platform:
   security:
     whitelist:
       - /v3/api-docs.yaml
+
+trusted-system:
+  allowed-client: "external-task-user"
+
+spring:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+    show-sql: false
+  h2:
+    console:
+      enabled: false
+drdp:
+  enabled: true
+
+opa-policy-metadata:
+  document-fields: []
+
+audit:
+  kafka:
+    bootstrap: ${spring.embedded.kafka.brokers}
+    topic: audit-events
+    schema-registry:
+      url: http://localhost:8081
+      ssl:
+        enabled: false
+    ssl:
+      enabled: false

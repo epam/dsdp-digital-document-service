@@ -48,14 +48,22 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * The service for management of the documents based on ceph storage.
+ *
+ * @see DocumentService
+ * @deprecated This service implements the DRDP document management approach based on direct Ceph storage access.
+ * It is no longer used and is kept only for backward compatibility.
+ * <p>
+ * Use the new API instead, which operates through the {@link DigitalDocumentStorageServiceImpl} implementation
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
+@Deprecated(forRemoval = true)
 public class CephDocumentService implements DocumentService {
 
   private final FormDataFileStorageService storage;
   private final DocumentMetadataDtoMapper mapper;
+  private final FileCompressionService fileCompressionService;
 
   @Override
   public DocumentMetadataDto put(UploadDocumentFromUserFormDto uploadDocumentDto) {
@@ -63,6 +71,7 @@ public class CephDocumentService implements DocumentService {
     log.debug("Uploading file {}, id {}, rootProcessInstanceId {}, taskId {}",
         uploadDocumentDto.getFilename(), id, uploadDocumentDto.getRootProcessInstanceId(),
         uploadDocumentDto.getTaskId());
+    fileCompressionService.compress(uploadDocumentDto);
     byte[] data = readBytes(uploadDocumentDto.getFileInputStream());
     var sha256hex = DigestUtils.sha256Hex(data);
     var fileMetadata = buildFileMetadata(id, sha256hex, uploadDocumentDto);
@@ -111,7 +120,7 @@ public class CephDocumentService implements DocumentService {
 
   @Override
   public InternalApiDocumentMetadataDto getMetadata(String rootProcessInstanceId,
-      String documentId) {
+                                                    String documentId) {
     log.debug("Getting document metadata by id {}", documentId);
     var result = storage.getMetadata(rootProcessInstanceId, Set.of(documentId))
         .stream()
@@ -150,7 +159,7 @@ public class CephDocumentService implements DocumentService {
   }
 
   private String generateGetDocumentUrl(String host, String rootProcessInstanceId,
-      String taskId, String fieldName, String id) {
+                                        String taskId, String fieldName, String id) {
     return UriComponentsBuilder.newInstance().scheme("https").host(host).pathSegment("documents")
         .pathSegment(rootProcessInstanceId)
         .pathSegment(taskId)
@@ -160,7 +169,7 @@ public class CephDocumentService implements DocumentService {
   }
 
   private String generateGetDocumentUrl(String fileId,
-      UploadDocumentFromUserFormDto uploadDocumentDto) {
+                                        UploadDocumentFromUserFormDto uploadDocumentDto) {
     return this.generateGetDocumentUrl(uploadDocumentDto.getOriginRequestUrl(),
         uploadDocumentDto.getRootProcessInstanceId(), uploadDocumentDto.getTaskId(),
         uploadDocumentDto.getFieldName(), fileId);
@@ -175,7 +184,9 @@ public class CephDocumentService implements DocumentService {
   }
 
   private String encodeUtf8(String value) {
-    return URLEncoder.encode(value, StandardCharsets.UTF_8);
+    return Optional.ofNullable(value)
+        .map(v -> URLEncoder.encode(v, StandardCharsets.UTF_8))
+        .orElse(null);
   }
 
   private String decodeUtf8(String value) {
@@ -185,12 +196,12 @@ public class CephDocumentService implements DocumentService {
   }
 
   private FileMetadataDto buildFileMetadata(String id, String checksum,
-      UploadDocumentFromUserFormDto uploadDocumentDto) {
+                                            UploadDocumentFromUserFormDto uploadDocumentDto) {
     return FileMetadataDto.builder()
         .filename(encodeUtf8(uploadDocumentDto.getFilename()))
         .contentType(uploadDocumentDto.getContentType())
         .contentLength(uploadDocumentDto.getSize())
-        .fieldName(uploadDocumentDto.getFieldName())
+        .fieldName(encodeUtf8(uploadDocumentDto.getFieldName()))
         .formKey(uploadDocumentDto.getFormKey())
         .checksum(checksum)
         .id(id)

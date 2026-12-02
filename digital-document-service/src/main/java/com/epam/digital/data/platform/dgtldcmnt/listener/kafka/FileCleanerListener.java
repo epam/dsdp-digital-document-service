@@ -17,7 +17,9 @@
 package com.epam.digital.data.platform.dgtldcmnt.listener.kafka;
 
 import com.epam.digital.data.platform.bpms.api.dto.FileStorageCleanupDto;
-import com.epam.digital.data.platform.dgtldcmnt.facade.DocumentFacade;
+import com.epam.digital.data.platform.dgtldcmnt.facade.DocumentAuditFacade;
+import com.epam.digital.data.platform.dgtldcmnt.service.DigitalDocumentStorageService;
+import com.epam.digital.data.platform.storage.file.service.DocumentMetadataService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -25,20 +27,35 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
 
+import java.util.Set;
+
 @Slf4j
 @Component
 @ConditionalOnProperty(prefix = "data-platform", name = "kafka.consumer.enabled", havingValue = "true")
 @RequiredArgsConstructor
 public class FileCleanerListener {
 
-  private final DocumentFacade documentFacade;
+  private final DigitalDocumentStorageService documentStorageService;
+  private final DocumentMetadataService applicationDigitalDocumentService;
+  private final DocumentAuditFacade documentAuditFacade;
 
   @KafkaListener(topics = "#{kafkaProperties.topics.get('lowcode-file-storage-cleanup-topic')}",
-      groupId = "#{kafkaProperties.consumer.groupId}")
+      groupId = "#{kafkaProperties.consumer.groupId}",
+      containerFactory = "concurrentKafkaListenerContainerFactory")
   public void processFileCleanupMessages(@Payload FileStorageCleanupDto fileStorageCleanupDto) {
     var processInstanceId = fileStorageCleanupDto.getProcessInstanceId();
-    log.info("Received file cleanup message for process instance: {}", processInstanceId);
-    documentFacade.delete(processInstanceId);
-    log.info("File cleanup completed successfully for process instance: {}", processInstanceId);
+    log.debug("Received file cleanup message for process instance: {}", processInstanceId);
+    var documentIds = applicationDigitalDocumentService.findDocumentIdByApplicationId(processInstanceId);
+    for (var documentId : documentIds) {
+      try {
+        documentStorageService.delete(documentId);
+        documentAuditFacade.sendDeleteSystemAuditOnSuccess(documentId, processInstanceId);
+      } catch (Exception e) {
+        documentAuditFacade.sendDeleteSystemAuditOnFailure(documentId, processInstanceId, e);
+        throw e;
+      }
+    }
+    applicationDigitalDocumentService.deleteByApplicationIds(Set.of(processInstanceId));
+    log.debug("File cleanup completed successfully for process instance: {}", processInstanceId);
   }
 }

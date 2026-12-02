@@ -16,26 +16,31 @@
 
 package com.epam.digital.data.platform.dgtldcmnt.service;
 
-import com.epam.digital.data.platform.dgtldcmnt.dto.RemoteDocumentMetadataDto;
+import com.epam.digital.data.platform.dgtldcmnt.dto.InternalApiDocumentMetadataDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocumentDto;
 import com.epam.digital.data.platform.dgtldcmnt.validator.AllowedUploadedDocument;
 import org.springframework.validation.annotation.Validated;
 
 /**
- * The service for management of the documents.
+ * The interface for management of the documents based on ceph storage.
+ *
+ * @deprecated This service implements the DRDP document management approach based on direct Ceph storage access.
+ * It is no longer used and is kept only for backward compatibility.
+ * <p>
+ * Use the new {@link DigitalDocumentStorageService} interface instead.
  */
 @Validated
 public interface InternalApiDocumentService {
 
   /**
-   * This method downloads document from remote storage and put it to local storage. It generates 
-   * hash and document id. Document id and file name are stored in the document metadata. 
-   * The hash is SHA-256 digest and returns the value as a hex string. The document id(key) 
+   * This method downloads document from remote storage and put it to local storage. It generates
+   * hash and document id. Document id and file name are stored in the document metadata.
+   * The hash is SHA-256 digest and returns the value as a hex string. The document id(key)
    * is pseudo randomly generated UUID(type 4).
-   * This method does not store the whole document in memory, but only a small buffer, 
+   * This method does not store the whole document in memory, but only a small buffer,
    * which allows you to upload large files without fear of getting an OutOfMemoryError
    *
    * @param documentDto contains file input stream, metadata, and document context info.
    */
-  RemoteDocumentMetadataDto put(@AllowedUploadedDocument UploadDocumentDto documentDto);
+  InternalApiDocumentMetadataDto put(@AllowedUploadedDocument UploadDocumentDto documentDto);
 }

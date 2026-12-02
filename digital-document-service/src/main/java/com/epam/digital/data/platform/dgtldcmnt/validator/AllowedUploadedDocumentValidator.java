@@ -17,6 +17,8 @@
 package com.epam.digital.data.platform.dgtldcmnt.validator;
 
 import java.io.IOException;
+import java.io.BufferedInputStream;
+import org.apache.commons.io.input.CloseShieldInputStream;
 import java.util.Objects;
 import java.util.Set;
 
@@ -28,6 +30,7 @@ import org.springframework.web.server.UnsupportedMediaTypeStatusException;
 
 import com.epam.digital.data.platform.dgtldcmnt.constant.DocumentConstants;
 import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocument;
+import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocumentDto;
 
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
@@ -111,7 +114,14 @@ public class AllowedUploadedDocumentValidator implements
     final var inputFile = uploadDocument.getFileInputStream();
     final String fileContentType;
     try {
-      fileContentType = tika.detect(inputFile, filename);
+      // Tika 4 may consume the stream while inspecting container formats.
+      // Storage must receive the complete content with its original declared length.
+      inputFile.mark(Integer.MAX_VALUE);
+      try (var detectionInput = new BufferedInputStream(CloseShieldInputStream.wrap(inputFile))) {
+        fileContentType = tika.detect(detectionInput, filename);
+      } finally {
+        inputFile.reset();
+      }
     } catch (IOException e) {
       log.error("Couldn't read the file to detect content type for filename '{}'", filename, e);
       context.buildConstraintViolationWithTemplate(
@@ -148,10 +158,42 @@ public class AllowedUploadedDocumentValidator implements
     return isValid;
   }
 
+  private boolean areCompressionParametersValid(UploadDocument value,
+      ConstraintValidatorContext context) {
+    if (!(value instanceof UploadDocumentDto dto)) {
+      return true;
+    }
+    if (Objects.nonNull(dto.getImageMaxWidth()) && dto.getImageMaxWidth() < 0) {
+      context.buildConstraintViolationWithTemplate("Image max width should be greater than 0")
+          .addPropertyNode("imageMaxWidth")
+          .addConstraintViolation()
+          .disableDefaultConstraintViolation();
+      return false;
+    }
+    if (Objects.nonNull(dto.getImageMaxHeight()) && dto.getImageMaxHeight() < 0) {
+      context.buildConstraintViolationWithTemplate("Image max height should be greater than 0")
+          .addPropertyNode("imageMaxHeight")
+          .addConstraintViolation()
+          .disableDefaultConstraintViolation();
+      return false;
+    }
+    if (Objects.nonNull(dto.getCompressionQuality())
+        && (dto.getCompressionQuality() <= 0 || dto.getCompressionQuality() > 100)) {
+      context.buildConstraintViolationWithTemplate(
+              "Compression quality should be between 0 and 100")
+          .addPropertyNode("compressionQuality")
+          .addConstraintViolation()
+          .disableDefaultConstraintViolation();
+      return false;
+    }
+    return true;
+  }
+
   @Override
   public boolean isValid(UploadDocument value, ConstraintValidatorContext context) {
     log.debug("Validating input document. Validation enabled - '{}'", mediaTypeValidationEnabled);
-    var isValid = !mediaTypeValidationEnabled || (isFilenameExtensionValid(value, context)
+    var isValid = areCompressionParametersValid(value, context);
+    isValid &= !mediaTypeValidationEnabled || (isFilenameExtensionValid(value, context)
         && isDetectedFileContentTypeEqualsToInputContentType(value, context));
     log.debug("Input document is valid - '{}'.", isValid);
     return isValid;

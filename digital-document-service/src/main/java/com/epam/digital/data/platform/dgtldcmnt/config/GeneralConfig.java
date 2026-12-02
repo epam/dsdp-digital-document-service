@@ -19,13 +19,22 @@ package com.epam.digital.data.platform.dgtldcmnt.config;
 import com.epam.digital.data.platform.bpms.client.config.FeignConfig;
 import jakarta.servlet.MultipartConfigElement;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.autoconfigure.web.servlet.MultipartProperties;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.http.converter.autoconfigure.ClientHttpMessageConvertersCustomizer;
+import org.springframework.boot.servlet.autoconfigure.MultipartProperties;
+import org.springframework.cloud.openfeign.support.FeignHttpMessageConverters;
+import org.springframework.cloud.openfeign.support.HttpMessageConverterCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.util.unit.DataSize;
+import org.springframework.web.client.RestTemplate;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+
+import java.net.http.HttpClient;
 
 @Configuration
 @RequiredArgsConstructor
@@ -43,5 +52,22 @@ public class GeneralConfig implements WebMvcConfigurer {
     multipartProperties.setMaxRequestSize(
         DataSize.ofBytes(digitalDocumentsProperties.getMaxTotalFileSize().toBytes()));
     return this.multipartProperties.createMultipartConfig();
+  }
+
+  @Bean
+  @ConditionalOnMissingBean
+  public FeignHttpMessageConverters feignHttpMessageConverters(
+      ObjectProvider<ClientHttpMessageConvertersCustomizer> customizers,
+      ObjectProvider<HttpMessageConverterCustomizer> cloudCustomizers) {
+    return new FeignHttpMessageConverters(customizers, cloudCustomizers);
+  }
+
+  @Bean
+  @ConditionalOnMissingBean(RestTemplate.class)
+  public RestTemplate restTemplate() {
+    var template = new RestTemplate();
+    template.setRequestFactory(
+        new JdkClientHttpRequestFactory(HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()));
+    return template;
   }
 }

@@ -33,9 +33,10 @@ public final class DocumentConstants {
       "image/png", Set.of("png"),
       "image/jpeg", Set.of("jpg", "jpeg"),
       "text/csv", Set.of("csv"),
-      OCTET_STREAM_MEDIA_TYPE, Set.of(P7S_EXTENSION, "asics", "bdoc"),
+      OCTET_STREAM_MEDIA_TYPE, Set.of(P7S_EXTENSION, "asics", "adoc", "edoc", "pdf", "docx", "png", "jpg", "jpeg"),
       SIGNATURE_TYPE, Set.of(P7S_EXTENSION),
-      "application/vnd.bdoc-1.0", Set.of("bdoc")
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document", Set.of("docx"),
+      "application/vnd.bdoc-1.0", Set.of("adoc")
   );
 
   public static final List<MediaType> SUPPORTED_MEDIA_TYPES =
@@ -51,7 +52,10 @@ public final class DocumentConstants {
       .toList());
 
   public static final Map<String, Set<String>> CORRESPONDED_MEDIA_TYPES = Map.of(
-      OCTET_STREAM_MEDIA_TYPE, Set.of(SIGNATURE_TYPE, "application/vnd.etsi.asic-s+zip", "application/vnd.bdoc-1.0")
+      OCTET_STREAM_MEDIA_TYPE, Set.of(SIGNATURE_TYPE, "application/vnd.etsi.asic-s+zip", "application/vnd.bdoc-1.0",
+          "application/x-tika-ooxml", "application/pdf",
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "image/png", "image/jpeg")
   );
 
   private DocumentConstants() {

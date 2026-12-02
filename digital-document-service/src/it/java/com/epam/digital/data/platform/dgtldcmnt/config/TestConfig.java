@@ -16,9 +16,7 @@
 
 package com.epam.digital.data.platform.dgtldcmnt.config;
 
-import com.epam.digital.data.platform.dgtldcmnt.BaseIT;
 import com.epam.digital.data.platform.integration.ceph.service.CephService;
-import com.epam.digital.data.platform.starter.kafka.config.properties.KafkaProperties;
 import com.epam.digital.data.platform.storage.file.repository.CephFormDataFileRepository;
 import com.epam.digital.data.platform.storage.file.repository.FileRepository;
 import com.epam.digital.data.platform.storage.file.repository.FileRepositoryImpl;
@@ -26,10 +24,8 @@ import com.epam.digital.data.platform.storage.file.repository.FormDataFileReposi
 import com.epam.digital.data.platform.storage.file.service.FileStorageService;
 import com.epam.digital.data.platform.storage.file.service.FormDataFileKeyProviderImpl;
 import com.epam.digital.data.platform.storage.file.service.FormDataFileStorageService;
-import com.google.common.io.ByteStreams;
-import java.util.Objects;
+import com.nimbusds.jose.JOSEException;
 import lombok.SneakyThrows;
-import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -81,9 +77,14 @@ public class TestConfig {
 
   @Bean
   @SneakyThrows
-  public String accessToken() {
-    return new String(ByteStreams.toByteArray(
-        Objects.requireNonNull(BaseIT.class.getResourceAsStream("/json/accessToken.json"))));
+  public String accessToken() throws JOSEException {
+    return TestTokenUtils.generateValidToken();
+  }
+
+  @Bean
+  @SneakyThrows
+  public String accessWrongToken() throws JOSEException {
+    return TestTokenUtils.generateInvalidToken();
   }
 
 }

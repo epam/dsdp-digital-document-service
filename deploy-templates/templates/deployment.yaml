@@ -25,6 +25,8 @@ spec:
         {{- if .Values.istio.sidecar.enabled }}
         sidecar.istio.io/inject: 'true'
         traffic.sidecar.istio.io/excludeOutboundPorts: '{{ include "traffic.excludeOutboundPorts" . }}'
+        sidecar.istio.io/logLevel: {{ .Values.logLevel | default "info" | lower | quote }}
+        sidecar.istio.io/agentLogLevel: {{ printf "all:%s" (.Values.logLevel | default "info" | lower) | quote }}
         {{- if .Values.istio.sidecar.requestsLimitsEnabled }}
         {{- include "digital-document-service.istioResources" . | nindent 8 }}
         {{- else }}
@@ -49,39 +51,12 @@ spec:
       serviceAccountName: {{ include "digital-document-service.serviceAccountName" . }}
       {{- end }}
       initContainers:
-        {{- with .Values.extraInitContainers }}
-          {{- tpl . $ | nindent 8 }}
-        {{- end }}
-        - name: kafkachecker
-          image: "{{ .Values.global.imageRegistry | default "docker.io" }}/{{ .Values.kafkachecker.image.repository }}:{{ .Values.kafkachecker.image.tag }}"
-          imagePullPolicy: {{ .Values.kafkachecker.image.pullPolicy }}
-          securityContext:
-            {{- toYaml .Values.kafkachecker.securityContext | nindent 12 }}
-          resources:
-            {{- toYaml .Values.kafkachecker.resources | nindent 12 }}
-          command:
-            - sh
-            - -c
-            - |
-              while true; do
-                for srv in $(echo $KAFKA_BOOTSTRAP_SERVERS | tr ',' ' '); do
-                  host=${srv%%:*}
-                  port=${srv##*:}
-                  echo "Checking $host:$port..."
-                  if nc -z -w 1 $host $port; then
-                    echo "Kafka $host:$port is reachable"
-                    exit 0
-                  fi
-                done
-                echo "Waiting for Kafka..."
-                sleep 10
-              done
-          env:
-            - name: KAFKA_BOOTSTRAP_SERVERS
-              value: {{ .Values.kafka.bootstrapServers }}
+      {{- with .Values.extraInitContainers }}
+        {{- tpl . $ | nindent 8 }}
+      {{- end }}
       containers:
       - name: {{ include "digital-document-service.name" . }}
-        image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+        image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}{{ if .Values.image.digest }}@{{ .Values.image.digest }}{{ end }}"
         imagePullPolicy: {{ .Values.image.pullPolicy }}
         {{- with .Values.container.securityContext }}
         securityContext:
@@ -90,64 +65,131 @@ spec:
         ports:
           - containerPort: {{ .Values.container.port }}
             name: api
+        {{- with .Values.container.startupProbe }}
+        startupProbe:
+          {{- tpl . $ | nindent 10 }}
+        {{- end }}
         {{- with .Values.container.livenessProbe }}
         livenessProbe:
-          {{- tpl . $ | nindent 12 }}
+          {{- tpl . $ | nindent 10 }}
         {{- end }}
         {{- with .Values.container.readinessProbe }}
         readinessProbe:
-          {{- tpl . $ | nindent 12 }}
+          {{- tpl . $ | nindent 10 }}
         {{- end }}
         {{- with .Values.container.resources }}
         resources:
-          {{- toYaml . | nindent 12 }}
+          {{- toYaml . | nindent 10 }}
         {{- end }}
         env:
-        {{- range $name, $value := .Values.container.envVars }}
-          - name: {{ $name }}
-            value: {{ $value | quote }}
+        {{- with .Values.container.extraEnvVars }}
+          {{- tpl . $ | nindent 10 }}
         {{- end }}
-          {{- if eq .Values.s3.transportProtocol "https" }}
+        {{- if .Values.postgres.ssl.enabled }}
+          - name: DB_URL_PROPERTIES
+            value: {{ printf "?sslmode=%s&sslrootcert=%s/%s&sslcert=%s/%s&sslkey=%s/%s" (.Values.postgres.ssl.sslmode | default "require") .Values.postgres.ssl.mountPath .Values.postgres.ssl.caFile .Values.postgres.ssl.mountPath .Values.postgres.ssl.certFile .Values.postgres.ssl.mountPath .Values.postgres.ssl.keyFile | quote }}
+        {{- end }}
+          {{- if .Values.logLevel }}
+          - name: LOGGING_LEVEL_ROOT
+            value: {{ .Values.logLevel | upper | quote }}
+          {{- end }}
+          {{- if .Values.s3.certificateAuthority.private }}
           - name: AWS_CA_BUNDLE
-            value: "/certs/public.crt"
+            value: "{{ .Values.s3.certificateAuthority.secret.mountPath }}/ca.crt"
           {{- end }}
           - name: FILE_STORAGE_CEPH_BUCKET_NAME
             value: {{ include "s3.bucketName" . }}
           - name: S3_HOST
-            value: {{ .Values.s3.host }}
+            value: "{{ .Values.s3.url }}"
           - name: S3_TRANSPORT_PROTOCOL
-            value: {{ .Values.s3.transportProtocol }}
+            value: {{ (urlParse .Values.s3.url).scheme }}
+          - name: DB_HOST
+          {{- if .Values.postgres.host }}
+            value: {{ .Values.postgres.host }}
+          {{- else }}
+            valueFrom:
+              secretKeyRef:
+                name: {{ .Values.postgres.integrationSecretName }}
+                key: address
+          {{- end }}
+          - name: DB_PORT
+          {{- if .Values.postgres.port }}
+            value: {{ .Values.postgres.port  | squote }}
+          {{- else }}
+            valueFrom:
+              secretKeyRef:
+                name: {{ .Values.postgres.integrationSecretName }}
+                key: port
+          {{- end }}
+          - name: DB_NAME
+            value: {{ include "database.name" . }}
+          - name: DB_USERNAME
+            valueFrom:
+              secretKeyRef:
+                key: digitalDocumentSvcName
+                name: {{ .Values.postgres.appSecretName }}
+          - name: DB_PASSWORD
+            valueFrom:
+              secretKeyRef:
+                key: digitalDocumentSvcPass
+                name: {{ .Values.postgres.appSecretName }}
           - name: KAFKA_BOOTSTRAP_SERVERS
             value: {{ .Values.kafka.bootstrapServers }}
           - name: KAFKA_USER_KEYSTORE_CERTIFICATE
             valueFrom:
               secretKeyRef:
-                name: {{ .Values.kafka.secretName }}
-                key: user.crt
+                name: {{ if .Values.certificate.kafka.enabled }}{{ include "digital-document-service.certificate.kafkaSecretName" . }}{{ else }}{{ .Values.kafka.secretName }}{{ end }}
+                key: {{ if .Values.certificate.kafka.enabled }}tls.crt{{ else }}user.crt{{ end }}
           - name: KAFKA_USER_KEYSTORE_KEY
             valueFrom:
               secretKeyRef:
-                name: {{ .Values.kafka.secretName }}
-                key: user.key
+                name: {{ if .Values.certificate.kafka.enabled }}{{ include "digital-document-service.certificate.kafkaSecretName" . }}{{ else }}{{ .Values.kafka.secretName }}{{ end }}
+                key: {{ if .Values.certificate.kafka.enabled }}tls.key{{ else }}user.key{{ end }}
           - name: KAFKA_CLUSTER_TRUSTSTORE
             valueFrom:
               secretKeyRef:
-                name: {{ .Values.kafka.secretName }}
+                name: {{ if .Values.certificate.kafka.enabled }}{{ include "digital-document-service.certificate.kafkaSecretName" . }}{{ else }}{{ .Values.kafka.secretName }}{{ end }}
                 key: ca.crt
-          - name: SPRING_CLOUD_BOOTSTRAP_ENABLED
-            value: 'true'
+          - name: SCHEMA_REGISTRY_KEYSTORE_CERTIFICATE
+            valueFrom:
+              secretKeyRef:
+                name: {{ if .Values.certificate.kafka.enabled }}{{ include "digital-document-service.certificate.kafkaSecretName" . }}{{ else }}{{ .Values.kafka.schemaRegistrySecretName }}{{ end }}
+                key: {{ if .Values.certificate.kafka.enabled }}tls.crt{{ else }}user.crt{{ end }}
+          - name: SCHEMA_REGISTRY_KEYSTORE_KEY
+            valueFrom:
+              secretKeyRef:
+                name: {{ if .Values.certificate.kafka.enabled }}{{ include "digital-document-service.certificate.kafkaSecretName" . }}{{ else }}{{ .Values.kafka.schemaRegistrySecretName }}{{ end }}
+                key: {{ if .Values.certificate.kafka.enabled }}tls.key{{ else }}user.key{{ end }}
+          - name: SCHEMA_REGISTRY_CLUSTER_TRUSTSTORE
+            valueFrom:
+              secretKeyRef:
+                name: {{ if .Values.certificate.kafka.enabled }}{{ include "digital-document-service.certificate.kafkaSecretName" . }}{{ else }}{{ .Values.kafka.schemaRegistrySecretName }}{{ end }}
+                key: ca.crt
+          {{- if eq .Values.global.deploymentMode "development" }}
+          - name: SPRING_PROFILES_ACTIVE
+            value: 'development'
+          {{- end }}
+          - name: SPRING_CONFIG_ADDITIONAL_LOCATION
+            value: "file:/app/config/application.yml"
         envFrom:
           - secretRef:
               name: {{ .Values.s3.bucketName }}
+          - secretRef:
+              name: csrf-secret
         volumeMounts:
+          {{- if .Values.postgres.ssl.enabled }}
+          - name: postgres-ssl
+            mountPath: {{ .Values.postgres.ssl.mountPath | quote }}
+            readOnly: true
+          {{- end }}
           {{- with .Values.container.extraVolumeMounts }}
-            {{- tpl . $ | nindent 12 }}
+            {{- tpl . $ | nindent 10 }}
           {{- end }}
           - name: {{ include "digital-document-service.name" . }}
             mountPath: /app/config
-          {{- if eq .Values.s3.transportProtocol "https" }}
-          - name: minio-cert-secret-vol
-            mountPath: /certs
+          {{- if .Values.s3.certificateAuthority.private }}
+          - name: s3-cert
+            mountPath: {{ .Values.s3.certificateAuthority.secret.mountPath }}
           {{- end }}
       {{- if .Values.opa.enabled }}
       - name: opa
@@ -158,6 +200,7 @@ spec:
             name: opa
         args:
           {{- toYaml .Values.opa.args | nindent 10 }}
+          - --log-level={{ include "opa.logLevel" . | trim }}
         {{- with .Values.opa.livenessProbe }}
         livenessProbe:
           {{- tpl . $ | nindent 10 }}
@@ -186,6 +229,19 @@ spec:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- end }}
       volumes:
+        {{- if .Values.postgres.ssl.enabled }}
+        - name: postgres-ssl
+          secret:
+            secretName: {{ if .Values.certificate.postgres.enabled }}{{ include "digital-document-service.certificate.postgresSecretName" . }}{{ else }}{{ .Values.postgres.integrationSecretName }}{{ end }}
+            defaultMode: {{ .Values.postgres.ssl.defaultMode }}
+            items:
+              - key: {{ if .Values.certificate.postgres.enabled }}ca.crt{{ else }}cacert{{ end }}
+                path: {{ .Values.postgres.ssl.caFile | quote }}
+              - key: {{ if .Values.certificate.postgres.enabled }}tls.crt{{ else }}cert{{ end }}
+                path: {{ .Values.postgres.ssl.certFile | quote }}
+              - key: {{ if .Values.certificate.postgres.enabled }}key.der{{ else }}key_der{{ end }}
+                path: {{ .Values.postgres.ssl.keyFile | quote }}
+        {{- end }}
         {{- with .Values.container.extraVolumes }}
           {{- tpl . $ | nindent 8 }}
         {{- end }}
@@ -197,12 +253,11 @@ spec:
           configMap:
             name: {{ include "digital-document-service.name" . }}-opa-policy
         {{- end }}
-        {{- if eq .Values.s3.transportProtocol "https" }}
-        - name: minio-cert-secret-vol
+        {{- if .Values.s3.certificateAuthority.private }}
+        - name: s3-cert
           secret:
-            secretName: {{ .Values.s3.certSecretName }}
+            secretName: {{ .Values.s3.certificateAuthority.secret.name }}
             items:
-              - key: {{ .Values.s3.certSecretKey }}
-                path: public.crt
+              - key: {{ .Values.s3.certificateAuthority.secret.key }}
+                path: ca.crt
         {{- end }}
-

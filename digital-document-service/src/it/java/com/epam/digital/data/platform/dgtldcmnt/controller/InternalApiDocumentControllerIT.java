@@ -17,7 +17,6 @@
 package com.epam.digital.data.platform.dgtldcmnt.controller;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
-import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -28,14 +27,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.epam.digital.data.platform.dgtldcmnt.BaseIT;
 import com.epam.digital.data.platform.dgtldcmnt.dto.InternalApiDocumentMetadataDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.RemoteDocumentDto;
-import com.epam.digital.data.platform.dgtldcmnt.dto.RemoteDocumentMetadataDto;
-import com.epam.digital.data.platform.starter.errorhandling.dto.SystemErrorDto;
 import com.epam.digital.data.platform.starter.security.jwt.JwtAuthenticationFilter;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.WireMock;
 import java.net.URL;
 import lombok.SneakyThrows;
-import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -45,12 +41,13 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 class InternalApiDocumentControllerIT extends BaseIT {
 
-  private static final String EXPECTED_CHECKSUM =
-      "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81";
-
   @Autowired
   @Qualifier("remote-file-repository")
   private WireMockServer remoteFileRepository;
+
+  @Autowired
+  @Qualifier("opa-agent")
+  private WireMockServer opaAgent;
 
   private static final String BASE_URL = "/internal-api/documents";
 
@@ -59,79 +56,65 @@ class InternalApiDocumentControllerIT extends BaseIT {
   private final String rootProcessInstanceId = "testProcessInstanceId";
   private final byte[] data = new byte[]{1, 2, 3};
 
-
-  @Test
-  void shouldUploadDocument() {
-    mockRemoteFileStorage();
-    var response = uploadFile();
-
-    assertThat(response).isNotNull();
-    assertThat(response.getId()).isNotNull();
-    assertThat(response.getName()).isEqualTo(filename);
-    assertThat(response.getType()).isEqualTo(contentType);
-    assertThat(response.getChecksum()).isEqualTo(EXPECTED_CHECKSUM);
-    assertThat(response.getSize()).isEqualTo(3L);
+  // BPMS confirms that the caller has access to the process instance
+  private void mockBpmsProcessInstanceAccess() {
+    bpmServer.stubFor(WireMock.get(urlPathEqualTo("/api/history/process-instance/" + rootProcessInstanceId))
+        .willReturn(aResponse()
+            .withHeader("Content-Type", "application/json")
+            .withStatus(200)
+            .withBody("{\"id\": \"" + rootProcessInstanceId + "\", \"state\": \"ACTIVE\"}")));
   }
 
   @Test
   @SneakyThrows
-  void shouldThrow415ErrorIfFileExtensionNotSupported() {
-    remoteFileRepository.addStubMapping(
-        stubFor(WireMock.get(urlPathEqualTo("/file.txt"))
-            .willReturn(aResponse()
-                .withHeader("Content-Type", "plain/text")
-                .withStatus(200)
-                .withBody(data))));
+  void shouldRejectRemoteFileFromLoopbackAddress() {
+    mockBpmsProcessInstanceAccess();
+    remoteFileRepository.stubFor(WireMock.get(urlPathEqualTo("/image.png"))
+        .willReturn(aResponse()
+            .withHeader("Content-Type", contentType)
+            .withStatus(200)
+            .withBody(data)));
 
     var payload = RemoteDocumentDto.builder()
-        .remoteFileLocation(new URL(remoteFileRepository.url("/file.txt"))).filename(filename)
+        .remoteFileLocation(new URL(remoteFileRepository.url("/image.png")))
+        .filename(filename)
         .build();
 
     mockMvc.perform(post(BASE_URL + "/" + rootProcessInstanceId)
             .header(JwtAuthenticationFilter.AUTHORIZATION_HEADER, accessToken)
-            .content(objectMapper.writeValueAsString(payload))
+            .header(DigitalDocumentControllerV1.HEADER_X_ACCESS_TOKEN, accessToken)
+            .content(jsonMapper.writeValueAsString(payload))
             .contentType(MediaType.APPLICATION_JSON))
-        .andExpect(status().isUnsupportedMediaType());
+        .andExpect(status().isUnprocessableEntity());
   }
 
   @Test
   @SneakyThrows
-  void shouldReturnInternalServerErrorWhenFileNotFound() {
-    var fileUrl = "/wp2601438.jpg";
-
-    remoteFileRepository.addStubMapping(
-        stubFor(WireMock.get(urlPathEqualTo(fileUrl))
-            .willReturn(aResponse()
-                .withStatus(404))));
-
+  void shouldRejectRemoteFileWithLocalFileScheme() {
+    mockBpmsProcessInstanceAccess();
     var payload = RemoteDocumentDto.builder()
-        .remoteFileLocation(new URL(remoteFileRepository.url(fileUrl)))
+        .remoteFileLocation(new URL("file:///etc/passwd"))
         .filename(filename)
         .build();
 
-    var resultString = mockMvc.perform(post(BASE_URL + "/" + rootProcessInstanceId)
+    mockMvc.perform(post(BASE_URL + "/" + rootProcessInstanceId)
             .header(JwtAuthenticationFilter.AUTHORIZATION_HEADER, accessToken)
-            .content(objectMapper.writeValueAsString(payload))
+            .header(DigitalDocumentControllerV1.HEADER_X_ACCESS_TOKEN, accessToken)
+            .content(jsonMapper.writeValueAsString(payload))
             .contentType(MediaType.APPLICATION_JSON))
-        .andExpect(status().isInternalServerError())
-        .andReturn()
-        .getResponse()
-        .getContentAsString();
-
-    var errorDTO = getPayloadFromJSON(resultString, SystemErrorDto.class);
-
-    Assertions.assertThat(errorDTO)
-        .hasFieldOrPropertyWithValue("message", String.format("The file could not be found at the provided URL %s", payload.getRemoteFileLocation().toString()));
+        .andExpect(status().isUnprocessableEntity());
   }
 
   @Test
   @SneakyThrows
   void shouldReturnMetadata() {
+    mockBpmsProcessInstanceAccess();
     var uploadResponse = mockMvc.perform(
             multipart("/internal-api/v2/documents/{rootProcessInstanceId}", rootProcessInstanceId)
                 .file(new MockMultipartFile("file", filename, contentType, data))
                 .param("filename", filename)
-                .header(JwtAuthenticationFilter.AUTHORIZATION_HEADER, accessToken))
+                .header(JwtAuthenticationFilter.AUTHORIZATION_HEADER, accessToken)
+                .header(DigitalDocumentControllerV1.HEADER_X_ACCESS_TOKEN, accessToken))
         .andExpect(status().isOk())
         .andReturn()
         .getResponse()
@@ -142,6 +125,7 @@ class InternalApiDocumentControllerIT extends BaseIT {
     var metadataResponse = mockMvc.perform(
             get("/internal-api/documents/{rootProcessInstanceId}/{id}/metadata", rootProcessInstanceId, id)
                 .header(JwtAuthenticationFilter.AUTHORIZATION_HEADER, accessToken)
+                .header(DigitalDocumentControllerV1.HEADER_X_ACCESS_TOKEN, accessToken)
                 .contentType(MediaType.APPLICATION_JSON))
         .andExpect(status().isOk())
         .andReturn()
@@ -149,7 +133,7 @@ class InternalApiDocumentControllerIT extends BaseIT {
         .getContentAsString();
 
     var metadata = getPayloadFromJSON(metadataResponse, InternalApiDocumentMetadataDto.class);
-    Assertions.assertThat(metadata)
+    org.assertj.core.api.Assertions.assertThat(metadata)
         .hasFieldOrPropertyWithValue("id", id)
         .hasFieldOrPropertyWithValue("name", filename)
         .hasFieldOrPropertyWithValue("size", 3L)
@@ -158,7 +142,44 @@ class InternalApiDocumentControllerIT extends BaseIT {
 
   @Test
   @SneakyThrows
+  void shouldRejectMissingRemoteFileLocation() {
+    mockBpmsProcessInstanceAccess();
+    var payload = RemoteDocumentDto.builder()
+        .filename(filename)
+        .build();
+
+    mockMvc.perform(post(BASE_URL + "/" + rootProcessInstanceId)
+            .header(JwtAuthenticationFilter.AUTHORIZATION_HEADER, accessToken)
+            .header(DigitalDocumentControllerV1.HEADER_X_ACCESS_TOKEN, accessToken)
+            .content(jsonMapper.writeValueAsString(payload))
+            .contentType(MediaType.APPLICATION_JSON))
+        .andExpect(status().isUnprocessableContent());
+  }
+
+  @Test
+  @SneakyThrows
+  void shouldRejectUploadWithoutAccessToken() {
+    var payload = RemoteDocumentDto.builder()
+        .remoteFileLocation(new URL("https://example.com/file.png"))
+        .filename(filename)
+        .build();
+
+    mockMvc.perform(post(BASE_URL + "/" + rootProcessInstanceId)
+            .content(jsonMapper.writeValueAsString(payload))
+            .contentType(MediaType.APPLICATION_JSON))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  @SneakyThrows
   void shouldUploadAndDownloadDocumentWithMultiPartBody() {
+    mockBpmsProcessInstanceAccess();
+    opaAgent.stubFor(WireMock.post(urlPathEqualTo("/v1/data/envoy/authz/allow"))
+        .willReturn(aResponse()
+            .withStatus(200)
+            .withHeader("Content-Type", "application/json")
+            .withBody("{\"result\": true}")));
+
     var url = UriComponentsBuilder.newInstance().pathSegment("internal-api")
         .pathSegment("v2")
         .pathSegment("documents")
@@ -168,13 +189,14 @@ class InternalApiDocumentControllerIT extends BaseIT {
     var uploadResponse = mockMvc.perform(multipart(url)
             .file(new MockMultipartFile("file", filename, contentType, data))
             .param("filename", filename)
-            .header(JwtAuthenticationFilter.AUTHORIZATION_HEADER, accessToken))
+            .header(JwtAuthenticationFilter.AUTHORIZATION_HEADER, accessToken)
+            .header(DigitalDocumentControllerV1.HEADER_X_ACCESS_TOKEN, accessToken))
         .andExpect(status().isOk())
         .andReturn()
         .getResponse()
         .getContentAsString();
 
-    var metadata = getPayloadFromJSON(uploadResponse, RemoteDocumentMetadataDto.class);
+    var metadata = getPayloadFromJSON(uploadResponse, InternalApiDocumentMetadataDto.class);
 
     var uriBuilder = UriComponentsBuilder.newInstance().pathSegment("internal-api")
         .pathSegment("documents")
@@ -182,6 +204,7 @@ class InternalApiDocumentControllerIT extends BaseIT {
         .pathSegment(metadata.getId());
     var request = get(uriBuilder.toUriString()).accept(MediaType.APPLICATION_JSON_VALUE);
     request.header(JwtAuthenticationFilter.AUTHORIZATION_HEADER, accessToken);
+    request.header(DigitalDocumentControllerV1.HEADER_X_ACCESS_TOKEN, accessToken);
     var downloadResponse = mockMvc.perform(request)
         .andExpect(status().isOk())
         .andReturn()
@@ -190,32 +213,5 @@ class InternalApiDocumentControllerIT extends BaseIT {
     assertThat(downloadResponse).isNotNull();
     assertThat(downloadResponse.getContentType()).isEqualTo(contentType);
     assertThat(downloadResponse.getContentAsByteArray()).isEqualTo(data);
-  }
-
-  @SneakyThrows
-  private RemoteDocumentMetadataDto uploadFile() {
-    var payload = RemoteDocumentDto.builder()
-        .remoteFileLocation(new URL(remoteFileRepository.url("/image.png"))).filename(filename)
-        .build();
-
-    var responseAsStr = mockMvc.perform(post(BASE_URL + "/" + rootProcessInstanceId)
-            .header(JwtAuthenticationFilter.AUTHORIZATION_HEADER, accessToken)
-            .content(objectMapper.writeValueAsString(payload))
-            .contentType(MediaType.APPLICATION_JSON))
-        .andExpect(status().isOk())
-        .andReturn()
-        .getResponse()
-        .getContentAsString();
-    return getPayloadFromJSON(responseAsStr, RemoteDocumentMetadataDto.class);
-  }
-
-  @SneakyThrows
-  private void mockRemoteFileStorage() {
-    remoteFileRepository.addStubMapping(
-        stubFor(WireMock.get(urlPathEqualTo("/image.png"))
-            .willReturn(aResponse()
-                .withHeader("Content-Type", contentType)
-                .withStatus(200)
-                .withBody(data))));
   }
 }

@@ -41,6 +41,7 @@ import java.util.Objects;
 import jakarta.servlet.annotation.MultipartConfig;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
@@ -64,6 +65,7 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 @MultipartConfig
 @Tag(description = "Digital document service Rest API", name = "digital-document-service-api")
+@ConditionalOnProperty(prefix = "drdp", name = "enabled", havingValue = "true")
 public class DocumentController {
 
   public static final String X_FORWARDED_HOST_HEADER = "x-forwarded-host";
@@ -82,7 +84,7 @@ public class DocumentController {
    * @param authentication        object with authentication data.
    * @return {@link DocumentMetadataDto} with metadata of the stored document.
    */
-  @PostMapping("/{rootProcessInstanceId}/{taskId}/{fieldName}")
+  @PostMapping(value = "/{rootProcessInstanceId}/{taskId}/{fieldName}", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
   @Operation(summary = "Upload document in business process",
       description = """
           ### Endpoint purpose:
@@ -157,8 +159,11 @@ public class DocumentController {
       @PathVariable("rootProcessInstanceId") String rootProcessInstanceId,
       @PathVariable("taskId") String taskId,
       @PathVariable("fieldName") String fieldName,
-      @RequestParam("file") MultipartFile file,
+      @RequestParam("file") @Parameter(description = "File to upload", required = true) MultipartFile file,
       @RequestParam(required = false, name = "filename") String filename,
+      @RequestParam(required = false, name = "imageMaxWidth") Integer imageMaxWidth,
+      @RequestParam(required = false, name = "imageMaxHeight") Integer imageMaxHeight,
+      @RequestParam(required = false, name = "compressionQuality") Integer compressionQuality,
       @RequestParam("fileIds") List<String> fileIds,
       Authentication authentication) throws IOException {
     var uploadDocumentDto = UploadDocumentFromUserFormDto.builder()
@@ -170,6 +175,9 @@ public class DocumentController {
         .fieldName(fieldName)
         .size(file.getSize())
         .taskId(taskId)
+        .imageMaxWidth(imageMaxWidth)
+        .imageMaxHeight(imageMaxHeight)
+        .compressionQuality(compressionQuality)
         .fileIds(new HashSet<>(fileIds))
         .build();
     return documentFacade.validateAndPut(uploadDocumentDto, authentication);
@@ -302,22 +310,12 @@ public class DocumentController {
               content = @Content(schema = @Schema(implementation = DocumentMetadataDto.class),
                   examples = {
                       @ExampleObject(value = """
-                          [{
-                            "id": "file-id-1",
-                            "url": "https://my-file-url",
-                            "name": "my-file-name.pdf",
-                            "type": "application/pdf",
-                            "checksum": "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-                            "size": 3
-                          },\
                           {
-                            "id": "file-id-2",
-                            "url": "https://my-file-url2",
-                            "name": "my-file-name2.pdf",
-                            "type": "application/pdf",
-                            "checksum": "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-                            "size": 5
-                          }]""")
+                            "documents": [
+                              { "id": "file-id-1", "fieldName": "form-field-name-1" },
+                              { "id": "file-id-2", "fieldName": "form-field-name-2" }
+                            ]
+                          }""")
                   })),
           @ApiResponse(
               responseCode = "401",
@@ -373,7 +371,7 @@ public class DocumentController {
           @ApiResponse(
               description = "Documents deleted successfully.",
               responseCode = "200"
-              ),
+          ),
           @ApiResponse(
               responseCode = "401",
               description = "Unauthorized",

@@ -23,12 +23,19 @@ import com.epam.digital.data.platform.dgtldcmnt.dto.GetTaskDocumentsMetadataDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.InternalApiDocumentMetadataDto;
 import com.epam.digital.data.platform.dgtldcmnt.dto.UploadDocumentFromUserFormDto;
 import com.epam.digital.data.platform.storage.file.exception.FileNotFoundException;
+
 import java.io.InputStream;
 import java.util.List;
 
 /**
- * The service for management of the documents.
+ * The interface for management of the documents based on ceph storage.
+ *
+ * @deprecated This service implements the DRDP document management approach based on direct Ceph storage access.
+ * It is no longer used and is kept only for backward compatibility.
+ * <p>
+ * Use the new {@link DigitalDocumentStorageService} interface instead.
  */
+@Deprecated(forRemoval = true)
 public interface DocumentService {
 
   /**
@@ -47,7 +54,6 @@ public interface DocumentService {
    *
    * @param getDocumentDto contains document id and the document context info.
    * @return document representation.
-   *
    * @throws FileNotFoundException if document not exist.
    */
   DocumentDto get(GetDocumentDto getDocumentDto);
@@ -57,7 +63,6 @@ public interface DocumentService {
    *
    * @param getMetadataDto contains document ids and a context of the documents.
    * @return list of documents metadata.
-   *
    * @throws FileNotFoundException if at least one document not exist in provided ids list.
    */
   List<DocumentMetadataDto> getMetadata(GetTaskDocumentsMetadataDto getMetadataDto);
@@ -68,7 +73,6 @@ public interface DocumentService {
    * @param rootProcessInstanceId id of a process-instance document has been stored in
    * @param documentId            id of a document to get metadata
    * @return documents metadata.
-   *
    * @throws FileNotFoundException if a document not exist.
    */
   InternalApiDocumentMetadataDto getMetadata(String rootProcessInstanceId, String documentId);
